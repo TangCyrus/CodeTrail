@@ -97,6 +97,36 @@ test("a narrow graph keeps its context until the selected node's action opens so
   await expect(page.locator(".source-code")).toContainText("normalize");
 });
 
+test("refreshing unchanged source fetches its reused snapshot graph again", async ({ page }) => {
+  const snapshotId = server.manager.latest.id;
+  const request = page.waitForRequest(item => new URL(item.url()).pathname === `/api/snapshots/${encodeURIComponent(snapshotId)}/graph`);
+  await page.getByRole("button", { name: "刷新分析", exact: true }).click();
+  await request;
+  await expect(page.getByRole("button", { name: "刷新分析", exact: true })).toBeEnabled();
+  expect(server.manager.latest.id).toBe(snapshotId);
+  await expect(page.locator(".graph-card")).toHaveCount(5);
+});
+
+test("the project map can open module files when a graph request stalls, then recover", async ({ page }) => {
+  await page.setViewportSize({ width: 940, height: 780 });
+  let stalled;
+  await page.route("**/api/snapshots/*/graph?*", route => {
+    if (stalled) return route.continue();
+    stalled = route;
+  });
+  await page.reload();
+  const directory = page.getByRole("navigation", { name: "项目地图模块" });
+  await expect(directory).toBeVisible();
+  await expect(page.getByRole("button", { name: "重试图谱", exact: true })).toBeVisible({ timeout: 12_000 });
+  await expect(page.getByText("本地工作台响应超时，请重试。", { exact: false })).toBeVisible();
+  await directory.getByRole("button", { name: /^domain/ }).click();
+  await expect(page.locator(".module-files")).toContainText("math.ts");
+  await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: "重试图谱", exact: true }).click();
+  await expect(page.locator(".graph-card")).toHaveCount(5);
+  await stalled?.abort().catch(() => {});
+});
+
 test("module navigation, breadcrumbs, accessible list mode and empty search remain usable", async ({ page }) => {
   const tree = page.getByRole("navigation", { name: "模块与文件" });
   await tree.getByRole("button", { name: /^src\/domain/ }).click();

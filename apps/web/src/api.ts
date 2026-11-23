@@ -8,15 +8,24 @@ if (incoming) {
 }
 export const sessionToken = incoming ?? sessionStorage.getItem("codetrail.session");
 
-export async function api<T>(path: string, options: RequestInit = {}): Promise<T> {
-  const response = await fetch(`/api${path}`, {
-    ...options, headers: { ...(options.body ? { "Content-Type": "application/json" } : {}), Authorization: `Bearer ${sessionToken ?? ""}`, ...options.headers },
-  });
-  if (!response.ok) {
-    const body = await response.json().catch(() => ({ message: `请求失败 (${response.status})` })) as { message?: string };
-    throw new Error(body.message ?? `请求失败 (${response.status})`);
+export async function api<T>(path: string, options: RequestInit & { timeoutMs?: number } = {}): Promise<T> {
+  const { timeoutMs, ...request } = options;
+  const timeout = timeoutMs === undefined ? undefined : AbortSignal.timeout(timeoutMs);
+  const signal = request.signal && timeout ? AbortSignal.any([request.signal, timeout]) : timeout ?? request.signal;
+  try {
+    const response = await fetch(`/api${path}`, {
+      ...request, ...(signal ? { signal } : {}), headers: { ...(request.body ? { "Content-Type": "application/json" } : {}), Authorization: `Bearer ${sessionToken ?? ""}`, ...request.headers },
+    });
+    if (!response.ok) {
+      const body = await response.json().catch(() => ({ message: `请求失败 (${response.status})` })) as { message?: string };
+      throw new Error(body.message ?? `请求失败 (${response.status})`);
+    }
+    return await response.json() as T;
+  } catch (error) {
+    if (timeout?.aborted && !request.signal?.aborted) throw new Error("本地工作台响应超时，请重试。");
+    if (!request.signal?.aborted && error instanceof TypeError) throw new Error("无法连接本地工作台，请重试或重新打开工作台。");
+    throw error;
   }
-  return response.json() as Promise<T>;
 }
 
 /** Fetch-based SSE keeps the credential in a header rather than a query string. */

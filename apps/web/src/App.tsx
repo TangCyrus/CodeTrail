@@ -12,6 +12,23 @@ import { BrandMark, Icon, InlineError, kindLabel, LoadingRows, NodeGlyph } from 
 const phaseLabel: Record<string, string> = { queued: "准备分析", scanning: "扫描文件", compiling: "解析符号", extracting: "提取引用关系", verifying: "核实输入版本", saving: "保存源码快照" };
 const shortTime = (value: string): string => new Intl.DateTimeFormat("zh-CN", { hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false }).format(new Date(value));
 
+function ModuleDirectory({ modules, selected, onOpen }: {
+  modules: ExplorerNode[]; selected: string | undefined; onOpen: (module: ExplorerNode) => void;
+}) {
+  return <nav className="map-directory" aria-label="项目地图模块">
+    <div className="map-directory-title"><h2>模块目录</h2><span>{modules.length}</span></div>
+    <div className="map-module-links">
+      {modules.map(module => <button key={module.id} onClick={() => onOpen(module)}
+        aria-current={selected === module.id ? "location" : undefined} title={module.path}>
+        <Icon name="folder" size={16}/>
+        <span><strong>{module.name}</strong><small>{module.fileCount ?? 0} 个文件</small></span>
+        <Icon name="chevron" size={13}/>
+      </button>)}
+      {!modules.length && <p>当前快照没有可浏览的模块。</p>}
+    </div>
+  </nav>;
+}
+
 export default function App() {
   const [section, setSection] = useState<"architecture" | "reading" | "impact">("architecture");
   const [readingRevision, setReadingRevision] = useState(0);
@@ -29,7 +46,7 @@ export default function App() {
   const [target, setTarget] = useState<SourceTarget | null>(null);
   const [activeEdge, setActiveEdge] = useState<ExplorerEdge | null>(null);
   const [diagnosticMode, setDiagnosticMode] = useState(false);
-  const [graph, setGraph] = useState<ExplorerGraph | null>(null);
+  const [loadedGraph, setLoadedGraph] = useState<{ snapshotId: string; focus: string | null; data: ExplorerGraph } | null>(null);
   const [graphLoading, setGraphLoading] = useState(false);
   const [graphError, setGraphError] = useState("");
   const [graphRetry, setGraphRetry] = useState(0);
@@ -51,23 +68,29 @@ export default function App() {
   const searchRef = useRef<HTMLInputElement>(null);
   const searchBox = useRef<HTMLDivElement>(null);
   const navRef = useRef<HTMLElement>(null);
+  const overviewRequest = useRef(0);
   const snapshotId = overview?.snapshotId;
+  const graph = loadedGraph && loadedGraph.snapshotId === snapshotId && loadedGraph.focus === focus ? loadedGraph.data : null;
   const running = job?.status === "running";
 
   const loadSnapshot = useCallback(async (id: string) => {
+    const request = ++overviewRequest.current;
     try {
-      const result = await api<ProjectOverview>(snapshotPath(id, "/overview"));
-      setOverview(result); setHistory([null]); setGraph(null); setActiveEdge(null); setDiagnosticMode(false); setError("");
+      const result = await api<ProjectOverview>(snapshotPath(id, "/overview"), { timeoutMs: 8_000 });
+      if (request !== overviewRequest.current) return;
+      setOverview(result); setHistory([null]); setActiveEdge(null); setDiagnosticMode(false); setError("");
+      // Identical source can produce the same snapshot ID after refresh. Re-request its graph explicitly.
+      setGraphRetry(old => old + 1);
       const initial = result.files.find((file) => /(?:^|\/)(?:entry|main|index|__main__)\.(?:[jt]sx?|py)$/.test(file.path)) ?? result.files[0] ?? null;
       setSelected(initial); setTarget(initial ? { fileId: initial.id } : null); setSourceOpen(false);
       setExpandedModules(new Set(initial ? [initial.moduleId] : []));
-    } catch (failure) { setError(messageOf(failure)); }
+    } catch (failure) { if (request === overviewRequest.current) setError(messageOf(failure)); }
   }, []);
 
   const bootstrap = useCallback(async () => {
     setError(""); setBooting(true);
     try {
-      const info = await api<SessionInfo>("/session");
+      const info = await api<SessionInfo>("/session", { timeoutMs: 8_000 });
       setSession(info);
       if (info.latestSnapshotId) await loadSnapshot(info.latestSnapshotId);
       if (info.job) setJob(info.job);
@@ -88,22 +111,25 @@ export default function App() {
     if (!job || job.status !== "running") return;
     const controller = new AbortController();
     let timer: ReturnType<typeof setTimeout> | undefined;
+    let completed = false;
     const update = (next: AnalysisJob) => {
       if (controller.signal.aborted) return;
+      completed = next.status !== "running";
       setJob(next); setStreamError("");
       if (next.status === "completed" && next.snapshotId) void loadSnapshot(next.snapshotId);
     };
     const poll = async () => {
+      if (completed || controller.signal.aborted) return;
       try {
-        const next = await api<AnalysisJob>(`/analyses/${job.id}`, { signal: controller.signal });
+        const next = await api<AnalysisJob>(`/analyses/${job.id}`, { signal: controller.signal, timeoutMs: 8_000 });
         update(next);
         if (next.status === "running") timer = setTimeout(() => { void poll(); }, 1000);
       } catch (failure) {
         if (!ignoredAbort(failure)) { setStreamError(messageOf(failure)); timer = setTimeout(() => { void poll(); }, 3000); }
       }
     };
-    void watchAnalysis(job.id, controller.signal, update).catch((failure: unknown) => {
-      if (!ignoredAbort(failure)) { setStreamError("进度连接暂时中断，正在重新获取状态。"); void poll(); }
+    void watchAnalysis(job.id, controller.signal, update).then(() => { void poll(); }).catch((failure: unknown) => {
+      if (!ignoredAbort(failure) && !controller.signal.aborted && !completed) { setStreamError("进度连接暂时中断，正在重新获取状态。"); void poll(); }
     });
     return () => { controller.abort(); if (timer) clearTimeout(timer); };
   }, [job?.id, job?.status, loadSnapshot]);
@@ -114,9 +140,9 @@ export default function App() {
     setGraphLoading(true); setGraphError("");
     const params = new URLSearchParams({ includeTypes: String(includeTypes), includeReferences: String(includeReferences), includeCandidates: String(includeCandidates), depth: String(depth) });
     if (focus) params.set("focus", focus);
-    void api<ExplorerGraph>(snapshotPath(snapshotId, `/graph?${params}`), { signal: controller.signal })
-      .then((result) => { setGraph(result); setGraphLoading(false); })
-      .catch((failure: unknown) => { if (!ignoredAbort(failure)) { setGraphError(messageOf(failure)); setGraphLoading(false); } });
+    void api<ExplorerGraph>(snapshotPath(snapshotId, `/graph?${params}`), { signal: controller.signal, timeoutMs: 8_000 })
+      .then((result) => { if (!controller.signal.aborted) { setLoadedGraph({ snapshotId, focus, data: result }); setGraphLoading(false); } })
+      .catch((failure: unknown) => { if (!controller.signal.aborted && !ignoredAbort(failure)) { setGraphError(messageOf(failure)); setGraphLoading(false); } });
     return () => controller.abort();
   }, [snapshotId, focus, includeTypes, includeReferences, includeCandidates, depth, graphRetry]);
 
@@ -203,7 +229,7 @@ export default function App() {
 
   async function refresh() {
     setError(""); setStreamError("");
-    try { setJob(await api<AnalysisJob>("/analyses", { method: "POST", body: "{}" })); }
+    try { setJob(await api<AnalysisJob>("/analyses", { method: "POST", body: "{}", timeoutMs: 8_000 })); }
     catch (failure) { setError(messageOf(failure)); }
   }
   function select(node: ExplorerNode, revealInspector = true) {
@@ -276,7 +302,29 @@ export default function App() {
           {startNode && <section className="graph-start" aria-label="建议阅读起点"><div className="graph-start-label"><Icon name="book" size={16}/><strong>建议先读</strong></div><button className="graph-start-node" onClick={() => navigate(startNode, false)} title={startNode.path}><span><strong>{startNode.name}</strong><small>{startNode.path}</small></span><Icon name="arrow" size={15}/></button><button className="graph-guide-link" onClick={showReading}>完整导览<Icon name="chevron" size={13}/></button></section>}
           <div className="graph-toolbar"><div className="view-tabs" role="tablist" aria-label="图谱展示方式"><button role="tab" aria-selected={view === "graph"} onClick={() => setView("graph")}><Icon name="graph"/>图谱</button><button role="tab" aria-selected={view === "list"} onClick={() => setView("list")}><Icon name="list"/>列表</button></div><span className="graph-node-count" title="当前视图中的节点与关系数">{graph ? `${graph.nodes.length} 节点 · ${graph.edges.length} 连线` : "—"}</span><div className="graph-filters"><label><input type="checkbox" checked={includeTypes} onChange={(event) => setIncludeTypes(event.target.checked)}/>类型引用</label>{focus && <><label><input type="checkbox" checked={includeReferences} onChange={(event) => setIncludeReferences(event.target.checked)}/>一般引用</label><label><input type="checkbox" checked={includeCandidates} onChange={(event) => setIncludeCandidates(event.target.checked)}/>回调候选</label></>}</div></div>
           {graphSelection && <div className="graph-selection" aria-label="选中节点的操作"><span className="graph-selection-label" title={graphSelection.path}><NodeGlyph node={graphSelection}/><strong>{graphSelection.name}</strong></span><div className="graph-selection-actions"><button onClick={() => select(graphSelection)}><Icon name={graphSelection.kind === "module" ? "folder" : "code"} size={15}/>{graphSelection.kind === "module" ? "模块文件" : "查看源码"}</button>{focus !== graphSelection.id && <button className="graph-enter" onClick={() => navigate(graphSelection, false)}>{graphSelection.kind === "module" ? "进入模块" : "展开关系"}<Icon name="arrow" size={14}/></button>}</div></div>}
-          <div className={`graph-region ${graphLoading ? "is-loading" : ""}`} aria-busy={graphLoading}>{graphError ? <div className="graph-error"><InlineError message={graphError} retry={() => setGraphRetry((value) => value + 1)}/><button onClick={() => goTo(null)}>返回架构概览</button></div> : !graph ? <LoadingRows label="读取架构图谱…"/> : view === "graph" ? <GraphView graph={graph} selected={selected?.id ?? null} onSelect={node => select(node, false)} onNavigate={node => navigate(node, false)} onEdge={inspectEdge}/> : <div className="graph-list" aria-label="图谱节点列表"><div className="graph-list-heading"><span>节点与位置</span><span>类型</span><span>操作</span></div>{graph.nodes.length ? graph.nodes.map((node) => <div className={`graph-list-row ${selected?.id === node.id ? "is-selected" : ""}`} key={node.id}><button className="node-list-name" onClick={() => select(node)}><NodeGlyph node={node}/><span><strong>{node.name}</strong><small>{node.kind === "module" ? `${node.fileCount} 个文件 · ${node.symbolCount} 个符号` : node.path}</small></span></button><span>{kindLabel(node.kind)}</span><button className="text-action" onClick={() => navigate(node)}>{node.kind === "module" ? "打开模块" : "展开关系"}<Icon name="arrow" size={14}/></button></div>) : <p className="quiet-empty">当前范围没有可展示的节点。</p>}</div>}{graphLoading && graph && <span className="graph-updating" role="status">更新图谱…</span>}</div>
+          <div className={`map-body ${focus ? "is-focused" : ""} ${view === "list" && graph ? "is-list" : ""}`}>
+            <ModuleDirectory modules={overview.modules} selected={graph?.breadcrumbs.find(crumb => crumb.kind === "module")?.id ?? undefined}
+              onOpen={module => graph ? navigate(module, false) : select(module)}/>
+            <div className={`graph-region ${graphLoading ? "is-loading" : ""}`} aria-busy={graphLoading}>
+              {graphError && <div className={`map-graph-error ${graph ? "has-graph" : ""}`} role="alert">
+                <Icon name="info" size={18}/>
+                <div><strong>{graph ? "图谱未能更新" : "图谱暂时未加载"}</strong><p>{graphError}{graph ? " 仍显示上次加载的图谱。" : " 可以先从模块目录中选择文件。"}</p></div>
+                <button onClick={() => setGraphRetry(value => value + 1)}><Icon name="refresh" size={15}/>重试图谱</button>
+              </div>}
+              {graph ? view === "graph"
+                ? <GraphView graph={graph} selected={selected?.id ?? null} onSelect={node => select(node, false)} onNavigate={node => navigate(node, false)} onEdge={inspectEdge}/>
+                : <div className="graph-list" aria-label="图谱节点列表">
+                    <div className="graph-list-heading"><span>节点与位置</span><span>类型</span><span>操作</span></div>
+                    {graph.nodes.length ? graph.nodes.map(node => <div className={`graph-list-row ${selected?.id === node.id ? "is-selected" : ""}`} key={node.id}>
+                      <button className="node-list-name" onClick={() => select(node)}><NodeGlyph node={node}/><span><strong>{node.name}</strong><small>{node.kind === "module" ? `${node.fileCount} 个文件 · ${node.symbolCount} 个符号` : node.path}</small></span></button>
+                      <span>{kindLabel(node.kind)}</span>
+                      <button className="text-action" onClick={() => navigate(node)}>{node.kind === "module" ? "打开模块" : "展开关系"}<Icon name="arrow" size={14}/></button>
+                    </div>) : <p className="quiet-empty">当前范围没有可展示的节点。</p>}
+                  </div>
+                : !graphError && <div className="map-loading" role="status"><Icon name="graph" size={26}/><strong>正在读取图谱</strong><p>可以先浏览模块目录。</p></div>}
+              {graphLoading && graph && <span className="graph-updating" role="status">更新图谱…</span>}
+            </div>
+          </div>
           {graph?.truncated && <div className="truncation-note">当前显示 {graph.nodes.length} 个节点，另有 {graph.hiddenNodes} 个未展示。请缩小范围或通过搜索定位。</div>}
           <div className="graph-footer"><span><Icon name="info" size={14}/>静态依赖关系，不代表运行时执行顺序。</span>{focus && graph?.scope === "symbol" && <button onClick={() => setDepth((value) => value === 1 ? 2 : 1)}>{depth === 1 ? "展开到两层关系" : "收起为一层关系"}<Icon name="chevron" size={12}/></button>}<button onClick={diagnostics}>{overview.resolutionSummary.gaps} 处解析缺口 · {overview.resolutionSummary.external} 处外部引用<Icon name="chevron" size={12}/></button></div>
         </>}

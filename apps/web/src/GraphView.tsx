@@ -39,6 +39,7 @@ export function GraphView({ graph, selected, onSelect, onNavigate, onEdge }: {
   const [layout, setLayout] = useState<{ id: ExplorerGraph; nodes: FlowNode[]; routes?: Map<string, RouteData>; error?: string } | null>(null);
   const [vertical, setVertical] = useState(() => window.matchMedia("(max-width: 560px)").matches);
   const [zoom, setZoom] = useState(100);
+  const [hoveredEdge, setHoveredEdge] = useState<{ graph: ExplorerGraph; id: string } | null>(null);
   const container = useRef<HTMLDivElement>(null);
   const flow = useRef<ReactFlowInstance<FlowNode> | null>(null);
   const userMoved = useRef(false);
@@ -107,15 +108,17 @@ export function GraphView({ graph, selected, onSelect, onNavigate, onEdge }: {
     neighborhood.add(activeId);
     for (const edge of graph.edges) if (edge.from === activeId || edge.to === activeId) { neighborhood.add(edge.from); neighborhood.add(edge.to); }
   }
+  const showAllLabels = graph.edges.length <= 6;
   const edges: Edge[] = graph.edges.map((edge) => {
-    const dimmed = !!activeId && edge.from !== activeId && edge.to !== activeId;
+    const pointed = hoveredEdge?.graph === graph && hoveredEdge.id === edge.id;
+    const dimmed = !pointed && !!activeId && edge.from !== activeId && edge.to !== activeId;
     const color = edge.kind === "CONTAINS" || edge.origin === "rule" || edge.usage === "type" ? "var(--graph-quiet-edge)" : "var(--accent)";
     return {
       id: edge.id, source: edge.from, target: edge.to, type: layout.routes?.has(edge.id) ? "routed" : "smoothstep",
       ...(layout.routes?.has(edge.id) ? { data: layout.routes.get(edge.id)! } : {}),
-      ...(dimmed ? {} : { label: `${relationLabel(edge.kind)}${edge.usage === "type" ? " · 类型" : edge.usage === "mixed" ? " · 混合" : ""}${edge.count > 1 ? ` ×${edge.count}` : ""}` }),
+      ...(!dimmed && (showAllLabels || pointed) ? { label: `${relationLabel(edge.kind)}${edge.usage === "type" ? " · 类型" : edge.usage === "mixed" ? " · 混合" : ""}${edge.count > 1 ? ` ×${edge.count}` : ""}` } : {}),
       markerEnd: { type: MarkerType.ArrowClosed, width: 15, height: 15, color: dimmed ? "var(--control)" : color },
-      style: { stroke: dimmed ? "var(--control)" : color, strokeWidth: edge.kind === "CONTAINS" ? 1 : 1.7,
+      style: { stroke: dimmed ? "var(--control)" : color, strokeWidth: pointed ? 2.4 : edge.kind === "CONTAINS" ? 1 : 1.7,
         ...(edge.origin === "rule" || edge.usage === "type" ? { strokeDasharray: "5 4" } : {}) },
       labelStyle: { fill: "var(--muted)", fontSize: 12 }, labelBgStyle: { fill: "var(--surface)" }, labelBgPadding: [5, 3],
       ariaLabel: `${names.get(edge.from)} ${relationLabel(edge.kind)} ${names.get(edge.to)}，${edge.count} 处证据`,
@@ -136,12 +139,14 @@ export function GraphView({ graph, selected, onSelect, onNavigate, onEdge }: {
       onNodeClick={(_event, node) => onSelect(node.data.item)} onNodeDoubleClick={(_event, node) => onNavigate(node.data.item)}
       onInit={(instance) => { flow.current = instance; setZoom(Math.round(instance.getZoom() * 100)); }}
       onMoveEnd={(event, viewport) => { if (event) userMoved.current = true; setZoom(Math.round(viewport.zoom * 100)); }}
+      onEdgeMouseEnter={(_event, edge) => setHoveredEdge({ graph, id: edge.id })}
+      onEdgeMouseLeave={() => setHoveredEdge(null)}
       onEdgeClick={(_event, edge) => { const item = graph.edges.find((candidate) => candidate.id === edge.id); if (item) onEdge(item); }}
       proOptions={{ hideAttribution: true }} ariaLabelConfig={{ "controls.zoomIn.ariaLabel": "放大图谱", "controls.zoomOut.ariaLabel": "缩小图谱", "controls.fitView.ariaLabel": "适应画布", "node.a11yDescription.default": "按 Enter 选中节点。使用节点操作栏查看源码或展开关系。" }}>
       <Background variant={BackgroundVariant.Dots} gap={24} size={1.2} color="var(--grid-dot)"/>
       <Controls showInteractive={false} position="bottom-right"/>
     </ReactFlow>
-    <div className="graph-hint">{graph.edges.length ? <><span className="legend-link"/>箭头表示关系方向{graph.edges.some(edge => edge.origin === "rule" || edge.usage === "type") && <><span className="legend-candidate"/>类型或候选</>}<span className="hint-action">点连线看源码依据</span></> : "当前范围没有连线"}</div>
+    <div className="graph-hint">{graph.edges.length ? <><span className="legend-link"/>箭头表示关系方向{graph.edges.some(edge => edge.origin === "rule" || edge.usage === "type") && <><span className="legend-candidate"/>类型或候选</>}<span className="hint-action">{showAllLabels ? "点连线看源码依据" : "悬停看关系，点线查源码"}</span></> : "当前范围没有连线"}</div>
     <span className="graph-zoom" aria-label="图谱缩放比例">{zoom}%</span>
   </div>;
 }
