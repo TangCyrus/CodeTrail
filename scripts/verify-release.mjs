@@ -27,6 +27,7 @@ for (const file of manifest.files) {
   assert.equal(createHash("sha256").update(readFileSync(target)).digest("hex"), file.sha256, file.path);
 }
 assert.ok(!manifest.files.some((file) => file.path.split("/").includes("artifacts") || file.path.split("/").includes(".git") || /(?:^|\/)\.env(?:\.|$)/.test(file.path) || file.path.endsWith(".sqlite")));
+assert.ok(!manifest.files.some(file => /^examples\/(?:[^/]+\/)*(?:\.npm-cache|node_modules|__pycache__|\.?venv)\//i.test(file.path)), "Example projects must ship without local caches or installed dependencies");
 const cli = path.join(bundle, "apps/local/dist/cli.js");
 const analyzed = JSON.parse((await execute(process.execPath, [cli, "analyze", path.join(bundle, "examples/react-checkout")], { cwd: verification, env: isolatedEnv, windowsHide: true, timeout: 30_000, maxBuffer: 8 * 1024 * 1024 })).stdout);
 assert.equal(analyzed.status, "complete"); assert.ok(analyzed.relations.some((edge) => edge.kind === "RENDERS"));

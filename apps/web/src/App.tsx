@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { AnalysisJob, EvidenceDetail, ExplorerEdge, ExplorerGraph, ExplorerNode, ProjectOverview, SearchResults, SessionInfo } from "@codetrail/shared";
+import type { AnalysisJob, EvidenceDetail, ExplorerEdge, ExplorerGraph, ExplorerNode, ProjectOverview, ReadingGuide as ReadingGuideData, SearchResults, SessionInfo } from "@codetrail/shared";
 import { api, ignoredAbort, messageOf, sessionToken, snapshotPath, watchAnalysis } from "./api.js";
 import { GraphView } from "./GraphView.js";
 import { Inspector, type SourceTarget } from "./Inspector.js";
@@ -33,6 +33,7 @@ export default function App() {
   const [graphLoading, setGraphLoading] = useState(false);
   const [graphError, setGraphError] = useState("");
   const [graphRetry, setGraphRetry] = useState(0);
+  const [start, setStart] = useState<{ snapshotId: string; node: ExplorerNode } | null>(null);
   const [view, setView] = useState<"graph" | "list">(() => window.matchMedia("(max-width: 640px)").matches ? "list" : "graph");
   const [includeTypes, setIncludeTypes] = useState(false);
   const [includeReferences, setIncludeReferences] = useState(false);
@@ -120,6 +121,17 @@ export default function App() {
   }, [snapshotId, focus, includeTypes, includeReferences, includeCandidates, depth, graphRetry]);
 
   useEffect(() => {
+    if (!snapshotId || section !== "architecture" || focus) return;
+    const controller = new AbortController();
+    void api<ReadingGuideData>(snapshotPath(snapshotId, "/reading"), { signal: controller.signal }).then(guide => {
+      if (controller.signal.aborted) return;
+      const first = guide.readingOrder.find(step => step.kind === "entry") ?? guide.readingOrder[0];
+      setStart(first ? { snapshotId, node: first.node } : null);
+    }).catch(() => { if (!controller.signal.aborted) setStart(null); });
+    return () => controller.abort();
+  }, [snapshotId, section, focus]);
+
+  useEffect(() => {
     if (!snapshotId) return;
     let valid = true;
     const timer = setInterval(() => {
@@ -194,17 +206,18 @@ export default function App() {
     try { setJob(await api<AnalysisJob>("/analyses", { method: "POST", body: "{}" })); }
     catch (failure) { setError(messageOf(failure)); }
   }
-  function select(node: ExplorerNode) {
+  function select(node: ExplorerNode, revealInspector = true) {
     setSelected(node); setActiveEdge(null); setDiagnosticMode(false);
     setTarget(node.fileId ? { fileId: node.fileId, ...(node.kind !== "file" ? { symbol: node.id } : {}) } : null);
-    setSourceOpen(true);
+    setSourceOpen(revealInspector);
   }
-  function navigate(node: ExplorerNode) {
+  function navigate(node: ExplorerNode, revealInspector = true) {
     setSection("architecture");
     setHistory((current) => current.at(-1) === node.id ? current : [...current, node.id]);
     setExpandedModules((current) => new Set([...current, node.moduleId]));
-    setDepth(1); select(node); setSearchOpen(false); setNavOpen(false); searchRef.current?.blur();
+    setDepth(1); select(node, revealInspector); setSearchOpen(false); setNavOpen(false); searchRef.current?.blur();
   }
+  function showReading() { setSection("reading"); setNavOpen(false); setSourceOpen(false); }
   function goTo(id: string | null) {
     setSection("architecture");
     setHistory((current) => current.at(-1) === id ? current : [...current, id]); setDepth(1); setActiveEdge(null); setDiagnosticMode(false); setNavOpen(false);
@@ -219,6 +232,9 @@ export default function App() {
   function diagnostics() { setSection("architecture"); setNavOpen(false); setDiagnosticMode(true); setActiveEdge(null); setSourceOpen(true); }
   const noSession = !sessionToken;
   const currentTitle = section === "impact" ? "改动影响" : section === "reading" ? "阅读导览" : !focus ? "项目架构" : graph?.title ?? "代码图谱";
+  const architectureHome = section === "architecture" && !focus;
+  const startNode = architectureHome && start?.snapshotId === snapshotId ? start?.node : undefined;
+  const graphSelection = view === "graph" && graph?.nodes.find(node => node.id === selected?.id);
   const breadcrumbs = section === "impact" ? [{ id: null, label: "架构概览", kind: "overview" }, { id: "impact", label: "改动影响", kind: "impact" }] : section === "reading" ? [{ id: null, label: "架构概览", kind: "overview" }, { id: "reading", label: "阅读导览", kind: "reading" }]
     : graph?.breadcrumbs ?? [{ id: null, label: "架构概览", kind: "overview" }];
 
@@ -236,14 +252,14 @@ export default function App() {
     {navOpen && <button className="navigation-backdrop" onClick={() => setNavOpen(false)} aria-label="关闭项目导航"/>}
     <aside className="sidebar" ref={navRef} aria-label="项目导航"><div className="project-switcher"><Icon name="folder" size={18}/><span><strong title={session?.projectName}>{session?.projectName ?? "本地项目"}</strong><small title={session?.rootDir}>{overview ? `${overview.statistics.files} 个源码文件` : "等待分析结果"}</small></span><button className="icon-button mobile-menu" onClick={() => setNavOpen(false)} aria-label="关闭项目导航"><Icon name="close"/></button></div>
       <button className={`overview-link ${section === "architecture" && !focus ? "is-active" : ""}`} onClick={() => goTo(null)}><Icon name="graph"/><span>架构概览</span></button>
-      <button className={`overview-link ${section === "reading" ? "is-active" : ""}`} onClick={() => { setSection("reading"); setNavOpen(false); setSourceOpen(false); }} disabled={!overview}><Icon name="book"/><span>阅读导览</span></button>
+      <button className={`overview-link ${section === "reading" ? "is-active" : ""}`} onClick={showReading} disabled={!overview}><Icon name="book"/><span>阅读导览</span></button>
       <button className={`overview-link ${section === "impact" ? "is-active" : ""}`} onClick={() => { setSection("impact"); setNavOpen(false); setSourceOpen(false); }} disabled={!overview}><Icon name="link"/><span>改动影响</span></button>
       <div className="sidebar-section-label">目录与模块</div>
       <nav className="module-tree" aria-label="模块与文件">{!overview && booting && <LoadingRows label="读取项目…"/>}{overview?.modules.map((module) => <div className="tree-group" key={module.id}><div className="tree-module"><button className="tree-toggle" onClick={() => setExpandedModules((current) => { const next = new Set(current); if (next.has(module.id)) next.delete(module.id); else next.add(module.id); return next; })} aria-label={`${expandedModules.has(module.id) ? "收起" : "展开"} ${module.path}`} aria-expanded={expandedModules.has(module.id)}><Icon name="chevron" size={13} style={{ transform: expandedModules.has(module.id) ? "rotate(90deg)" : undefined }}/></button><button className={focus === module.id ? "is-active" : ""} onClick={() => navigate(module)} title={module.path}><Icon name="folder"/><span>{module.path}</span><small>{module.fileCount}</small></button></div>{expandedModules.has(module.id) && <div className="tree-files">{overview.files.filter((file) => file.moduleId === module.id).map((file) => <button key={file.id} className={selected?.fileId === file.id ? "is-active" : ""} onClick={() => navigate(file)} title={file.path}><Icon name="file" size={14}/><span>{file.name}</span></button>)}</div>}</div>)}</nav>
       <div className="sidebar-bottom"><p>模块按目录聚合<br/>业务职责需要结合源码核实</p><button onClick={diagnostics} disabled={!overview}><Icon name="info"/><span>分析范围与诊断</span>{!!overview?.diagnostics.length && <span className="diagnostic-count">{overview.diagnostics.length}</span>}</button></div>
     </aside>
-    <main className="workspace"><div className="workspace-main"><div className="title-region"><div className="breadcrumb-row"><button className="icon-button" aria-label={section !== "architecture" ? "返回架构图谱" : "返回上一处图谱"} disabled={section === "architecture" && history.length <= 1} onClick={() => section !== "architecture" ? setSection("architecture") : setHistory((current) => current.slice(0, -1))}><Icon name="back"/></button><nav className="breadcrumbs" aria-label="图谱位置">{breadcrumbs.map((crumb, index, list) => <span key={crumb.id ?? "root"}>{index > 0 && <Icon name="chevron" size={12}/>}<button aria-current={index === list.length - 1 ? "page" : undefined} onClick={() => crumb.kind === "reading" || crumb.kind === "impact" ? setSection(crumb.kind) : goTo(crumb.id)} title={crumb.label}>{crumb.label}</button></span>)}</nav></div>
-      <div className="page-title-row"><div><h1>{noSession ? "连接本地项目" : currentTitle}</h1><p className="page-description">{section === "impact" ? "核实变化位置、潜在关联与两个版本的源码依据。" : section === "reading" ? "先看关键位置，再沿源码证据逐步阅读。" : !focus ? "从模块全貌，走到每一处代码依据。" : graph?.scope === "module" ? "模块内的文件与静态导入关系。" : "聚焦当前代码，查看相邻调用与引用。"}</p></div>{section !== "impact" && <button className="refresh-button" disabled={running || !session} onClick={() => void refresh()}><Icon name="refresh"/>{running ? "分析中" : "刷新分析"}</button>}</div>
+    <main className="workspace"><div className="workspace-main"><div className={`title-region${architectureHome ? " is-architecture-home" : ""}`}>{(!architectureHome || history.length > 1) && <div className="breadcrumb-row"><button className="icon-button" aria-label={section !== "architecture" ? "返回架构图谱" : "返回上一处图谱"} disabled={section === "architecture" && history.length <= 1} onClick={() => section !== "architecture" ? setSection("architecture") : setHistory((current) => current.slice(0, -1))}><Icon name="back"/></button><nav className="breadcrumbs" aria-label="图谱位置">{breadcrumbs.map((crumb, index, list) => <span key={crumb.id ?? "root"}>{index > 0 && <Icon name="chevron" size={12}/>}<button aria-current={index === list.length - 1 ? "page" : undefined} onClick={() => crumb.kind === "reading" || crumb.kind === "impact" ? setSection(crumb.kind) : goTo(crumb.id)} title={crumb.label}>{crumb.label}</button></span>)}</nav></div>}
+      <div className="page-title-row"><div><h1>{noSession ? "连接本地项目" : currentTitle}</h1>{architectureHome && session && <p className="compact-project-name" title={session.rootDir}><Icon name="folder" size={14}/>{session.projectName}</p>}{!architectureHome && <p className="page-description">{section === "impact" ? "核实变化位置、潜在关联与两个版本的源码依据。" : section === "reading" ? "先看关键位置，再沿源码证据逐步阅读。" : graph?.scope === "module" ? "模块内的文件与静态导入关系。" : "聚焦当前代码，查看相邻调用与引用。"}</p>}</div>{section !== "impact" && <button className="refresh-button" disabled={running || !session} onClick={() => void refresh()}><Icon name="refresh"/>{running ? "分析中" : "刷新分析"}</button>}</div>
       {overview && section !== "impact" && <div className="snapshot-summary"><div className="project-counts"><span><strong>{overview.modules.length}</strong> 个模块</span><span><strong>{overview.statistics.files}</strong> 个文件</span><span><strong>{overview.statistics.symbols}</strong> 个符号</span></div><button className={`snapshot-state ${overview.stale ? "is-stale" : ""}`} onClick={diagnostics}><span/>{overview.stale ? "快照已过期" : overview.status === "partial" ? "部分完成" : "分析完成"}<span className="snapshot-time">{shortTime(overview.createdAt)}</span></button></div>}
       </div>
       {noSession ? <div className="setup-panel"><Icon name="link" size={28}/><h2>使用终端中的会话链接</h2><p>在项目根目录启动工作台，再打开终端输出的完整链接。</p><code>npm run open -- &quot;你的项目目录&quot;</code></div> : <>
@@ -256,8 +272,11 @@ export default function App() {
         {!overview && !error && <div className="analysis-wait"><Icon name="graph" size={40}/><h2>{job?.status === "cancelled" ? "分析已取消" : job?.status === "failed" ? "暂时无法生成图谱" : "正在建立代码地图"}</h2><p>{job?.status === "running" ? phaseLabel[job.phase] : booting ? "连接本地项目…" : "重新分析后即可查看模块、文件与调用关系。"}</p></div>}
         {overview && section === "impact" && <ImpactPage onStatus={(id, stale) => setComparisonStatus({ id, stale })} onDefaultSource={(point) => setComparisonTarget((current) => current?.comparisonId === point.comparisonId ? current : point)} onOpen={(point) => { setComparisonTarget(point); setSourceOpen(true); setNavOpen(false); }} onComparison={() => { setComparisonTarget(null); setComparisonStatus(null); setSourceOpen(false); }}/>}
         {overview && section === "reading" && <ReadingGuide snapshotId={overview.snapshotId} revision={readingRevision} onChange={() => setReadingRevision((value) => value + 1)} onSelect={select} onNavigate={navigate} onEvidence={showEvidence}/>}
-        {overview && section === "architecture" && <><div className="graph-toolbar"><div className="view-tabs" role="tablist" aria-label="图谱展示方式"><button role="tab" aria-selected={view === "graph"} onClick={() => setView("graph")}><Icon name="graph"/>图谱</button><button role="tab" aria-selected={view === "list"} onClick={() => setView("list")}><Icon name="list"/>列表</button></div><span className="graph-node-count">{graph?.nodes.length ?? "—"} 个节点</span><div className="graph-filters"><label><input type="checkbox" checked={includeTypes} onChange={(event) => setIncludeTypes(event.target.checked)}/>类型引用</label>{focus && <><label><input type="checkbox" checked={includeReferences} onChange={(event) => setIncludeReferences(event.target.checked)}/>一般引用</label><label><input type="checkbox" checked={includeCandidates} onChange={(event) => setIncludeCandidates(event.target.checked)}/>回调候选</label></>}</div></div>
-          <div className={`graph-region ${graphLoading ? "is-loading" : ""}`} aria-busy={graphLoading}>{graphError ? <div className="graph-error"><InlineError message={graphError} retry={() => setGraphRetry((value) => value + 1)}/><button onClick={() => goTo(null)}>返回架构概览</button></div> : !graph ? <LoadingRows label="读取架构图谱…"/> : view === "graph" ? <GraphView graph={graph} selected={selected?.id ?? null} onSelect={select} onNavigate={navigate} onEdge={inspectEdge}/> : <div className="graph-list" aria-label="图谱节点列表"><div className="graph-list-heading"><span>节点与位置</span><span>类型</span><span>操作</span></div>{graph.nodes.length ? graph.nodes.map((node) => <div className={`graph-list-row ${selected?.id === node.id ? "is-selected" : ""}`} key={node.id}><button className="node-list-name" onClick={() => select(node)}><NodeGlyph node={node}/><span><strong>{node.name}</strong><small>{node.kind === "module" ? `${node.fileCount} 个文件 · ${node.symbolCount} 个符号` : node.path}</small></span></button><span>{kindLabel(node.kind)}</span><button className="text-action" onClick={() => navigate(node)}>{node.kind === "module" ? "打开模块" : "展开关系"}<Icon name="arrow" size={14}/></button></div>) : <p className="quiet-empty">当前范围没有可展示的节点。</p>}</div>}{graphLoading && graph && <span className="graph-updating" role="status">更新图谱…</span>}</div>
+        {overview && section === "architecture" && <>
+          {startNode && <section className="graph-start" aria-label="建议阅读起点"><div className="graph-start-label"><Icon name="book" size={16}/><strong>建议先读</strong></div><button className="graph-start-node" onClick={() => navigate(startNode, false)} title={startNode.path}><span><strong>{startNode.name}</strong><small>{startNode.path}</small></span><Icon name="arrow" size={15}/></button><button className="graph-guide-link" onClick={showReading}>完整导览<Icon name="chevron" size={13}/></button></section>}
+          <div className="graph-toolbar"><div className="view-tabs" role="tablist" aria-label="图谱展示方式"><button role="tab" aria-selected={view === "graph"} onClick={() => setView("graph")}><Icon name="graph"/>图谱</button><button role="tab" aria-selected={view === "list"} onClick={() => setView("list")}><Icon name="list"/>列表</button></div><span className="graph-node-count" title="当前视图中的节点与关系数">{graph ? `${graph.nodes.length} 节点 · ${graph.edges.length} 连线` : "—"}</span><div className="graph-filters"><label><input type="checkbox" checked={includeTypes} onChange={(event) => setIncludeTypes(event.target.checked)}/>类型引用</label>{focus && <><label><input type="checkbox" checked={includeReferences} onChange={(event) => setIncludeReferences(event.target.checked)}/>一般引用</label><label><input type="checkbox" checked={includeCandidates} onChange={(event) => setIncludeCandidates(event.target.checked)}/>回调候选</label></>}</div></div>
+          {graphSelection && <div className="graph-selection" aria-label="选中节点的操作"><span className="graph-selection-label" title={graphSelection.path}><NodeGlyph node={graphSelection}/><strong>{graphSelection.name}</strong></span><div className="graph-selection-actions"><button onClick={() => select(graphSelection)}><Icon name={graphSelection.kind === "module" ? "folder" : "code"} size={15}/>{graphSelection.kind === "module" ? "模块文件" : "查看源码"}</button>{focus !== graphSelection.id && <button className="graph-enter" onClick={() => navigate(graphSelection, false)}>{graphSelection.kind === "module" ? "进入模块" : "展开关系"}<Icon name="arrow" size={14}/></button>}</div></div>}
+          <div className={`graph-region ${graphLoading ? "is-loading" : ""}`} aria-busy={graphLoading}>{graphError ? <div className="graph-error"><InlineError message={graphError} retry={() => setGraphRetry((value) => value + 1)}/><button onClick={() => goTo(null)}>返回架构概览</button></div> : !graph ? <LoadingRows label="读取架构图谱…"/> : view === "graph" ? <GraphView graph={graph} selected={selected?.id ?? null} onSelect={node => select(node, false)} onNavigate={node => navigate(node, false)} onEdge={inspectEdge}/> : <div className="graph-list" aria-label="图谱节点列表"><div className="graph-list-heading"><span>节点与位置</span><span>类型</span><span>操作</span></div>{graph.nodes.length ? graph.nodes.map((node) => <div className={`graph-list-row ${selected?.id === node.id ? "is-selected" : ""}`} key={node.id}><button className="node-list-name" onClick={() => select(node)}><NodeGlyph node={node}/><span><strong>{node.name}</strong><small>{node.kind === "module" ? `${node.fileCount} 个文件 · ${node.symbolCount} 个符号` : node.path}</small></span></button><span>{kindLabel(node.kind)}</span><button className="text-action" onClick={() => navigate(node)}>{node.kind === "module" ? "打开模块" : "展开关系"}<Icon name="arrow" size={14}/></button></div>) : <p className="quiet-empty">当前范围没有可展示的节点。</p>}</div>}{graphLoading && graph && <span className="graph-updating" role="status">更新图谱…</span>}</div>
           {graph?.truncated && <div className="truncation-note">当前显示 {graph.nodes.length} 个节点，另有 {graph.hiddenNodes} 个未展示。请缩小范围或通过搜索定位。</div>}
           <div className="graph-footer"><span><Icon name="info" size={14}/>静态依赖关系，不代表运行时执行顺序。</span>{focus && graph?.scope === "symbol" && <button onClick={() => setDepth((value) => value === 1 ? 2 : 1)}>{depth === 1 ? "展开到两层关系" : "收起为一层关系"}<Icon name="chevron" size={12}/></button>}<button onClick={diagnostics}>{overview.resolutionSummary.gaps} 处解析缺口 · {overview.resolutionSummary.external} 处外部引用<Icon name="chevron" size={12}/></button></div>
         </>}

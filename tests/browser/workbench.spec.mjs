@@ -75,6 +75,28 @@ test("search navigates to the canonical symbol, highlights source and opens rela
   await page.screenshot({ path: path.join(artifacts, "source-evidence-1440.png"), fullPage: true });
 });
 
+test("a narrow graph keeps its context until the selected node's action opens source", async ({ page }) => {
+  await page.setViewportSize({ width: 760, height: 900 });
+  await expect(page.locator(".compact-project-name")).toContainText("project");
+  await expect(page.locator(".graph-start-node")).toBeVisible();
+  const graph = page.getByTestId("graph-canvas");
+  const controls = await graph.locator(".react-flow__controls").boundingBox();
+  const zoom = await graph.locator(".graph-zoom").boundingBox();
+  expect(controls.y + controls.height).toBeLessThan(zoom.y);
+  const node = graph.locator(".react-flow__node").filter({ has: page.getByText("domain", { exact: true }) });
+  await node.focus();
+  await node.press("Enter");
+  await expect(page.locator(".graph-selection")).toContainText("domain");
+  await expect(page.locator(".inspector")).toBeHidden();
+  await page.getByRole("button", { name: "进入模块", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "domain", level: 1 })).toBeVisible();
+  await graph.locator(".graph-card").filter({ has: page.getByText("math.ts", { exact: true }) }).click();
+  await expect(page.locator(".inspector")).toBeHidden();
+  await page.getByRole("button", { name: "查看源码", exact: true }).click();
+  await expect(page.locator(".inspector")).toBeVisible();
+  await expect(page.locator(".source-code")).toContainText("normalize");
+});
+
 test("module navigation, breadcrumbs, accessible list mode and empty search remain usable", async ({ page }) => {
   const tree = page.getByRole("navigation", { name: "模块与文件" });
   await tree.getByRole("button", { name: /^src\/domain/ }).click();

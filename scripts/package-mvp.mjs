@@ -23,10 +23,12 @@ process.stdout.write("Installing locked production dependencies into an isolated
 await execute(process.execPath, [npm, "ci", "--omit=dev", "--ignore-scripts", "--no-audit", "--no-fund", ...(process.argv.includes("--online") ? [] : ["--offline"]), "--cache", path.join(root, ".npm-cache")], { cwd: install, windowsHide: true, timeout: 180_000, maxBuffer: 2 * 1024 * 1024 });
 const name = `codetrail-mvp-${sourceManifest.version}-win32-${process.arch}`, bundle = path.join(run, name); mkdirSync(bundle);
 const allow = (source) => ![".git", ".npmrc"].includes(path.basename(source)) && !/^\.env(?:\.|$)/i.test(path.basename(source));
+const exampleOutputs = new Set([".npm-cache", "node_modules", "artifacts", "dist", "coverage", "test-results", "playwright-report", "__pycache__", "venv", ".venv"]);
 for (const workspace of workspaces) cpSync(path.join(install, workspace), path.join(bundle, workspace), { recursive: true, dereference: true, filter: allow });
 // npm's workspace junctions must become ordinary directories before the archive is relocated.
 cpSync(path.join(install, "node_modules"), path.join(bundle, "node_modules"), { recursive: true, dereference: true, filter: allow });
-cpSync(path.join(root, "examples"), path.join(bundle, "examples"), { recursive: true, filter: allow });
+cpSync(path.join(root, "examples"), path.join(bundle, "examples"), { recursive: true,
+  filter: source => allow(source) && !exampleOutputs.has(path.basename(source).toLowerCase()) });
 mkdirSync(path.join(bundle, "scripts"));
 for (const file of ["prepare-demo.mjs", "acceptance-projects.mjs", "setup-codex.mjs"]) cpSync(path.join(root, "scripts", file), path.join(bundle, "scripts", file));
 cpSync(path.join(root, "skills"), path.join(bundle, "skills"), { recursive: true, filter: allow });
