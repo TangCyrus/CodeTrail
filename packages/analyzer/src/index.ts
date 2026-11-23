@@ -3,14 +3,15 @@ import path from "node:path";
 import { performance } from "node:perf_hooks";
 import ts from "typescript";
 import { assertSnapshotIntegrity, type AnalysisSnapshot, type AnalyzerAdapter, type AnalyzeRequest, type AnalysisPhase, type CapturedSource, type EvidenceRecord, type RelationKind, type RelationRecord, type SourceFileRecord, type SymbolKind, type SymbolRecord, type UnresolvedRecord } from "@codetrail/shared";
-import { createCompiler, rangeOf } from "./compiler.js";
+import { createCompiler, rangeOf, type CompilerContext } from "./compiler.js";
 import { hash, scanProject, slash, within } from "./scan.js";
+import { analyzePython } from "./python.js";
 import { destructuredFactoryValue } from "./value-origins.js";
 import { summarizeResolution } from "@codetrail/shared";
 import { ObjectDispatchResolver, type DispatchFailure } from "./object-dispatch.js";
 import { BoundCallResolver } from "./bound-calls.js";
 
-const VERSION = "0.11.0";
+const VERSION = "0.12.0";
 const shortId = (prefix: string, value: string): string => `${prefix}:${hash(value).slice(0, 24)}`;
 type NamedDeclaration = ts.Declaration & { name: ts.DeclarationName };
 interface Registered { node: ts.Node; record: SymbolRecord; symbol: ts.Symbol | undefined; callable: boolean }
@@ -84,7 +85,14 @@ export class TypeScriptAnalyzer implements AnalyzerAdapter {
     const scan = scanProject(request);
     hooks.onSources?.([...scan.files.values()].map((file) => ({ path: file.path, content: file.text, hash: file.hash })));
     hooks.onProgress?.("compiling");
-    const compiler = createCompiler(scan);
+    const isPython = (file: { path: string }) => /\.py$/i.test(file.path);
+    const pythonSources = [...scan.files.values()].filter(isPython);
+    const tsFiles = pythonSources.length ? new Map([...scan.files].filter(([, file]) => !isPython(file))) : scan.files;
+    const pythonOnly = pythonSources.length > 0 && tsFiles.size === 0;
+    const compiler: CompilerContext = pythonOnly ? {
+      files: [], diagnostics: [], configuration: { path: null, hash: hash(JSON.stringify([...scan.configTexts].map(([name, value]) => [slash(path.relative(scan.root, name)), hash(value)]).sort())) },
+      configInputs: [...scan.configTexts].map(([name, value]) => ({ path: name, hash: hash(value) })), missingInputs: [],
+    } : createCompiler({ ...scan, files: tsFiles });
     let checker!: ts.TypeChecker;
     let program!: ts.Program;
     const environments = new Map(compiler.files.map((entry) => [entry.source, entry]));
@@ -99,7 +107,7 @@ export class TypeScriptAnalyzer implements AnalyzerAdapter {
       activate(file);
       return {
         id: shortId("file", scanned.path), path: scanned.path, hash: scanned.hash,
-        language: path.extname(scanned.path).slice(1) as SourceFileRecord["language"],
+        language: path.extname(scanned.path).slice(1).toLowerCase() as SourceFileRecord["language"],
         bytes: scanned.bytes, lineCount: file.getLineStarts().length,
         parseStatus: program.getSyntacticDiagnostics(file).length ? "error" : "ok",
       };
@@ -421,6 +429,12 @@ export class TypeScriptAnalyzer implements AnalyzerAdapter {
       ts.forEachChild(node, inspect);
     }
     for (const file of sourceFiles) { activate(file); inspect(file); }
+    const python = pythonSources.length ? analyzePython(scan.root, pythonSources, hooks.pythonProjectRoot) : undefined;
+    if (python) {
+      files.push(...python.files);
+      files.sort((a, b) => a.path.localeCompare(b.path, "en"));
+      diagnostics.push(...python.diagnostics);
+    }
     hooks.onProgress?.("verifying");
     // Re-scan the allowlist to catch new/deleted files and changed ignore rules as well as edits.
     const refreshed = scanProject(request);
@@ -433,23 +447,29 @@ export class TypeScriptAnalyzer implements AnalyzerAdapter {
     }
     if (compiler.missingInputs.some((file) => existsSync(file))) stale = true;
     if (stale) diagnostics.push({ code: "STALE_INPUT", severity: "warning", message: "Source changed during analysis; refresh before using source positions." });
-    const symbolRecords = registered.map((entry) => entry.record);
-    const relationRecords = [...relations.values()];
-    const unresolvedRecords = [...unresolved.values()];
+    const symbolRecords = [...registered.map((entry) => entry.record), ...(python?.symbols ?? [])];
+    const relationRecords = [...relations.values(), ...(python?.relations ?? [])];
+    const unresolvedRecords = [...unresolved.values(), ...(python?.unresolved ?? [])];
+    const analyzerName = pythonOnly ? "python-ast" : python ? "codetrail-multilanguage" : this.name;
+    const compilerVersion = pythonOnly ? python!.version : python ? `TypeScript ${ts.version}; Python ${python.version}` : ts.version;
     const snapshot: AnalysisSnapshot = {
       schemaVersion: "0.1",
-      id: shortId("snapshot", JSON.stringify({ files: files.map((file) => [file.path, file.hash]), config: compiler.configuration.hash, analyzer: VERSION, compiler: ts.version })),
+      id: shortId("snapshot", JSON.stringify({ files: files.map((file) => [file.path, file.hash]), config: compiler.configuration.hash, analyzer: VERSION, compiler: compilerVersion })),
       rootDir: scan.root, createdAt: new Date().toISOString(),
       status: stale || diagnostics.some((entry) => entry.severity === "error" || entry.severity === "warning") ? "partial" : "complete",
-      stale, analyzer: { name: this.name, version: VERSION, compilerVersion: ts.version },
+      stale, analyzer: { name: analyzerName, version: VERSION, compilerVersion },
       configuration: { ...compiler.configuration, inputs: compiler.configInputs.map((input) => ({ path: slash(path.relative(scan.root, input.path)), hash: input.hash })), missingInputs: compiler.missingInputs.map((file) => slash(path.relative(scan.root, file))) },
       scope: { maxFiles: request.maxFiles ?? 500, maxFileBytes: request.maxFileBytes ?? 1024 * 1024 },
       files, symbols: symbolRecords,
-      relations: relationRecords, evidence: [...evidence.values()], unresolved: unresolvedRecords, resolutionSummary: summarizeResolution(unresolvedRecords),
+      relations: relationRecords, evidence: [...evidence.values(), ...(python?.evidence ?? [])], unresolved: unresolvedRecords, resolutionSummary: summarizeResolution(unresolvedRecords),
       diagnostics, skipped: scan.skipped,
       statistics: { files: files.length, symbols: symbolRecords.length, relations: relationRecords.length, unresolved: unresolvedRecords.length, parseErrors: files.filter((file) => file.parseStatus === "error").length, durationMs: Math.round((performance.now() - started) * 100) / 100 },
       limitations: [
         "Static symbol relations are not runtime execution traces or complete data flow.",
+        ...(python ? ["Python uses the local standard-library AST on captured UTF-8 source; target modules, dependencies and configuration are not executed.",
+          "Python resolves bounded lexical names and local imports from the project root or conventional src/ layout. Runtime attributes, callable values, dynamic imports, re-exports, inheritance dispatch and cross-language calls are not inferred.",
+          "Python imports not matched to captured source or known standard-library names remain unresolved."] : []),
+        ...(!pythonOnly ? [
         "Callback arguments are rule candidates, not proven callback execution.",
         "Value-origin calls require const object destructuring from a unique synchronous factory returning one literal object; defaults, rest, writes and alternative returns are not traced.",
         "Object member tracing supports closed literal trees, const aliases and owned object-method this (including lexical arrows); writes, escapes, detached methods, shared children and unknown receivers retain explanatory gaps.",
@@ -459,6 +479,7 @@ export class TypeScriptAnalyzer implements AnalyzerAdapter {
         "Workspace output-to-source redirects require unique compiler output paths; ambiguous configurations and package identities remain explicit gaps.",
         "Unbuilt workspace entries may use literal supported tsdown metadata or explicit svelte-package input/output paths; dynamic build configuration is not executed or inferred.",
         "Third-party declarations may inform types inside the root; dependency implementations are not indexed.",
+        ] : []),
         "Complete means the analysis pass completed without reported errors; unresolved relations remain separately visible.",
       ],
     };
@@ -470,13 +491,15 @@ export class TypeScriptAnalyzer implements AnalyzerAdapter {
 export interface AnalyzerHooks {
   onProgress?: (phase: AnalysisPhase) => void;
   onSources?: (sources: CapturedSource[]) => void;
+  /** For a staged Git baseline, also exclude executables inside the original project. */
+  pythonProjectRoot?: string;
 }
 export const analyzeProject = (request: AnalyzeRequest, hooks?: AnalyzerHooks): AnalysisSnapshot => new TypeScriptAnalyzer().analyze(request, hooks);
 
 /** A bounded scan only: no compiler and no execution. Compare source scope and configuration inputs. */
 export function isSnapshotStale(snapshot: AnalysisSnapshot): boolean {
   if (snapshot.stale) return true;
-  if (snapshot.analyzer.name === "typescript-compiler" && snapshot.analyzer.version !== VERSION) return true;
+  if (["typescript-compiler", "python-ast", "codetrail-multilanguage"].includes(snapshot.analyzer.name) && snapshot.analyzer.version !== VERSION) return true;
   try {
     const scan = scanProject({ rootDir: snapshot.rootDir, ...snapshot.scope });
     if (scan.files.size !== snapshot.files.length) return true;
@@ -493,7 +516,8 @@ export function isSnapshotStale(snapshot: AnalysisSnapshot): boolean {
       if (!within(snapshot.rootDir, absolute) || existsSync(absolute)) return true;
     }
     const knownInputs = new Set(snapshot.configuration.inputs?.map((input) => input.path));
-    for (const name of [...scan.configTexts.keys(), path.join(snapshot.rootDir, "tsconfig.json"), path.join(snapshot.rootDir, "jsconfig.json")]) {
+    const rootConfigs = snapshot.analyzer.name === "python-ast" ? [] : ["tsconfig.json", "jsconfig.json"].map(name => path.join(snapshot.rootDir, name));
+    for (const name of [...scan.configTexts.keys(), ...rootConfigs]) {
       try {
         realpathSync(name);
         if (!knownInputs.has(slash(path.relative(snapshot.rootDir, name)))) return true;

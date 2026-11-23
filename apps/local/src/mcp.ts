@@ -12,7 +12,7 @@ import { summarizeResolution } from "@codetrail/shared";
 import { AnalysisManager } from "./analysis-manager.js";
 import { ComparisonManager } from "./comparison-manager.js";
 
-export const MCP_VERSION = "0.11.0";
+export const MCP_VERSION = "0.12.0";
 export const MCP_RESULT_CHARACTERS = 48_000;
 const id = z.string().min(1).max(512);
 const pinned = { snapshotId: id.describe("Exact snapshotId returned by project_overview; never substitute another snapshot.") };
@@ -115,11 +115,12 @@ export async function createMcpRuntime(options: McpOptions) {
     const server = new McpServer({ name: "codetrail", version: MCP_VERSION }, { instructions });
     server.registerResource("usage", "codetrail://guide", { mimeType: "text/plain", description: "Project scope, snapshot identity and source evidence usage" },
       async (uri) => ({ contents: [{ uri: uri.href, mimeType: "text/plain", text: instructions }] }));
-    register(server, "project_overview", "Start here. Capture or inspect this configured project's TS/JS architecture and get a snapshotId. Set refresh=true before analysis after edits; cached results explicitly report stale. Never executes project code.",
+    register(server, "project_overview", "Start here. Capture or inspect this configured project's TS/JS or Python architecture and get a snapshotId. Set refresh=true before analysis after edits; cached results explicitly report stale. Never executes project code.",
       z.object({ refresh: z.boolean().default(false) }).strict(), async ({ refresh }, signal) => {
         if (refresh || !manager.latest) await waitJob("analysis", signal);
         const snapshot = manager.latest!, model = explorer(snapshot.id), overview = model.overview();
         return { ...metadata(snapshot), truncated: overview.modules.length > 20 || overview.files.length > 20 || overview.diagnostics.length > 10,
+          analyzer: snapshot.analyzer, languages: [...new Set(snapshot.files.map(file => file.language))].sort(),
           statistics: overview.statistics, modules: overview.modules.slice(0, 20).map(thinNode), files: overview.files.slice(0, 20).map(thinNode),
           diagnostics: overview.diagnostics.slice(0, 10).map((item) => ({ ...item, message: clip(item.message), messageTruncated: item.message.length > 600 })),
           totals: { modules: overview.modules.length, files: overview.files.length, diagnostics: overview.diagnostics.length, skipped: overview.skippedCount },

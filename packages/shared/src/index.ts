@@ -13,14 +13,18 @@ export type SymbolKind =
   | "function" | "method" | "class" | "interface" | "type" | "variable" | "parameter" | "property" | "enum";
 export type EvidenceOrigin = "static" | "rule";
 
+export const isSourcePath = (value: string): boolean => /\.(?:[jt]sx?|py)$/i.test(value);
+export const isPythonEnvironmentPath = (value: string): boolean => /^(?:\.venv|venv|__pycache__|\.pytest_cache|\.mypy_cache|\.ruff_cache|\.tox|\.nox)$/i.test(value);
+export const isTestSourcePath = (value: string): boolean => /(?:^|\/)(?:__tests__|tests?)(?:\/|$)|\.(?:test|spec)\.[jt]sx?$|(?:^|\/)(?:test_[^/]+|[^/]+_test)\.py$/i.test(value);
+
 export interface SourceFileRecord {
   id: string;
   path: string;
   hash: string;
-  language: "ts" | "tsx" | "js" | "jsx";
+  language: "ts" | "tsx" | "js" | "jsx" | "py";
   bytes: number;
   lineCount: number;
-  parseStatus: "ok" | "error";
+  parseStatus: "ok" | "error" | "skipped";
 }
 
 export interface SymbolRecord {
@@ -50,7 +54,7 @@ export interface RelationRecord {
   to: string;
   kind: RelationKind;
   origin: EvidenceOrigin;
-  resolution: "syntax" | "compiler-symbol" | "callback-argument-rule" | "value-origin";
+  resolution: "syntax" | "compiler-symbol" | "callback-argument-rule" | "value-origin" | "python-binding";
   evidenceId: string;
   /** Additional captured source proving a bounded value-origin resolution. */
   supportingEvidenceIds?: string[];

@@ -1,5 +1,6 @@
 import type { AnalysisSnapshot, CodeRecommendation, ExplorerNode, ReadingGuide, ReadingOptions, ReadingStep, RecommendationReason, RelationRecord } from "@codetrail/shared";
 import { ProjectExplorer } from "./explorer.js";
+import { isTestSourcePath } from "@codetrail/shared";
 
 const EXCLUDED = /(?:^|\/)(?:__tests__|__mocks__|tests?|fixtures?|generated|dist|coverage)(?:\/|$)|\.(?:test|spec)\.[jt]sx?$|\.d\.[cm]?ts$/i;
 const EXAMPLE = /(?:^|\/)(?:examples?|demos?|samples?|playgrounds?)(?:\/|$)/i;
@@ -10,7 +11,7 @@ export const READING_ALGORITHM_VERSION = "task-reading-3";
 
 /** Explicit structural signals; no model scores, target execution or inferred business priority. */
 export function recommendReading(snapshot: AnalysisSnapshot, model = new ProjectExplorer(snapshot), options: ReadingOptions = {}): ReadingGuide {
-  const excludedIds = new Set(snapshot.files.filter(file => EXCLUDED.test(file.path)).map(file => file.id));
+  const excludedIds = new Set(snapshot.files.filter(file => EXCLUDED.test(file.path) || isTestSourcePath(file.path)).map(file => file.id));
   const proofByNode = new Map(snapshot.relations.filter(edge => edge.kind === "CONTAINS").map(edge => [edge.to, edge.evidenceId]));
   const eligible = snapshot.symbols.filter(symbol => !excludedIds.has(symbol.fileId) && proofByNode.has(symbol.id)
     && (CALLABLE.has(symbol.kind) || ["interface", "type", "enum"].includes(symbol.kind) || symbol.exported && symbol.kind === "variable"));
@@ -51,13 +52,13 @@ export function recommendReading(snapshot: AnalysisSnapshot, model = new Project
     if (modules.size) reasons.push({ code: "cross-module", text: `与 ${modules.size} 个其他目录模块存在静态关联`, origin: "static", evidenceIds: [...new Set([...incomingEdges, ...outgoingEdges].filter(edge => model.nodes.get(edge.from === node.id ? edge.to : edge.from)?.moduleId !== node.moduleId).map(edge => edge.evidenceId))].slice(0, 6) });
     if (symbol.exported) reasons.push({ code: "public-export", text: "编译器将其识别为导出符号，可作为公共接口阅读线索", origin: "static", evidenceIds: [proof] });
     const top = symbol.parentId === symbol.fileId && CALLABLE.has(node.kind) && !node.name.startsWith("<anonymous@");
-    const service = top && symbol.exported && /(?:^|\/)(?:mcp|server|cli)\.[jt]sx?$/i.test(node.path) && /^(?:create|run|start|serve)/.test(node.name);
+    const service = top && symbol.exported && /(?:^|\/)(?:mcp|server|cli)\.(?:[jt]sx?|py)$/i.test(node.path) && /^(?:create|run|start|serve)/.test(node.name);
     const launch = top && ENTRY_NAME.test(node.name) && !SHARED.test(node.path)
-      && (/(?:^|\/)(?:main|entry|app)\.[jt]sx?$/i.test(node.path) || !snapshot.relations.some(edge => edge.to === node.id && edge.origin === "static"
+      && (/(?:^|\/)(?:main|entry|app|__main__)\.(?:[jt]sx?|py)$/i.test(node.path) || !snapshot.relations.some(edge => edge.to === node.id && edge.origin === "static"
         && ["CALLS", "RENDERS", "REFERENCES"].includes(edge.kind) && model.nodes.get(edge.from)?.fileId !== symbol.fileId));
     const boundary = top && symbol.exported && !SHARED.test(node.path) && /^(?:packages|libs)\//.test(node.path)
       && foreign.some(edge => edge.kind === "CALLS" && model.nodes.get(edge.from)?.moduleId !== node.moduleId);
-    const publicIndex = top && symbol.exported && /(?:^|\/)index\.[jt]sx?$/i.test(node.path) && !SHARED.test(node.path);
+    const publicIndex = top && symbol.exported && /(?:^|\/)(?:index\.[jt]sx?|__init__\.py)$/i.test(node.path) && !SHARED.test(node.path);
     const rank = files.size * 5 + modules.size * 3 + new Set(outgoingEdges.map(edge => edge.to)).size + (symbol.exported ? 2 : 0);
     if (focused) reasons.unshift(focusIds.includes(node.id)
       ? { code: "task-focus", text: "本次指定的阅读起点；不表示项目启动入口", origin: "rule", evidenceIds: [proof] }

@@ -1,6 +1,6 @@
 ---
 name: codetrail-impact
-description: "Use CodeTrail MCP to assess the potential impact of TS/JS changes against Git HEAD, inspect static dependency paths and verify old/new source evidence. Use for change impact questions and before/after checks around authorized edits; this is not a test runner or proof of coverage."
+description: "Use CodeTrail MCP to assess the potential impact of TS/JS or Python changes against Git HEAD, inspect static dependency paths and verify old/new source evidence. Use for change impact questions and before/after checks around authorized edits; this is not a test runner or proof of coverage."
 ---
 
 # Inspect change impact with CodeTrail
@@ -10,6 +10,8 @@ CodeTrail compares the configured project's Git HEAD with actual working source,
 For an authorized edit, use `project_overview` with `refresh: true` to verify the configured root and obtain a current `snapshotId`. Search the target symbols with `search_symbols`; inspect relevant `symbol_context` and `read_evidence` before modifying unfamiliar code. Perform edits with the host's normal tools within the user's scope. When the user only asks to assess existing changes, do not make edits.
 
 After edits, or when investigating current changes, use `compare_worktree` with `refresh: true`. Inspect `baseline.state`, `stale`, both snapshot statuses, unresolved counts, limitations and truncation. Without Git/HEAD, report the degradation and use ordinary source/diff inspection if available; do not invent historical paths. A stale report needs a new comparison before current-code claims.
+
+Python text changes can still be compared when parsing is unavailable. If either side is partial, use the preserved source and ordinary search to check paths the graph could not establish. TypeScript dependency declaration metadata may be absent in a Python-only comparison.
 
 When present, inspect `baselineDependencies`: it describes a captured local declaration/JSON environment whose package identities match the old/new lock entries, not a historical install or package-archive integrity verification. `available` covers only the captured set; old-only dependencies and unsupported layouts may still be missing. Report `partial`/`unavailable`/`not-captured`, skipped-package reasons and each side's diagnostics without treating unknown imports as normal external references. HEAD project source/evidence still comes from Git, while the dependency environment is explicitly local. Dependency metadata or lock changes require refresh; never splice old/new graph edges to compensate for missing baseline types.
 

@@ -13,7 +13,7 @@ const progress = (phase: ComparisonJob["phase"]) => parentPort!.postMessage({ ty
 // to exit before starting the next compiler environment.
 function captureVersion(root: string): Promise<{ snapshot: AnalysisSnapshot; sources: CapturedSource[] }> {
   return new Promise((resolve, reject) => {
-    const child = new Worker(new URL("./analysis-worker.js", import.meta.url), { workerData: { rootDir: root } });
+    const child = new Worker(new URL("./analysis-worker.js", import.meta.url), { workerData: { rootDir: root, pythonProjectRoot: rootDir } });
     let result: { snapshot: AnalysisSnapshot; sources: CapturedSource[] } | undefined;
     let error: Error | undefined;
     child.on("message", (message: { type: string; snapshot?: AnalysisSnapshot; sources?: CapturedSource[]; error?: string }) => {
@@ -49,14 +49,16 @@ try {
     mkdirSync(temporaryDirectory, { recursive: true });
     temporary = mkdtempSync(path.join(temporaryDirectory, "head-"));
     warnings.push(...await materializeBaseline(git, temporary));
-    dependencies = prepareBaselineDependencies(rootDir, temporary, current);
-    warnings.push(`HEAD 依赖声明环境：${dependencies.summary.state}，复用 ${dependencies.summary.copiedPackages} 个包、${dependencies.summary.copiedFiles} 个声明/JSON 文件，跳过 ${dependencies.summary.skippedFiles} 个输入。${dependencies.summary.reasons.map(item => `${item.code}: ${item.count}`).join("；")}`);
-    warnings.push(dependencies.summary.notice);
+    if (current.analyzer.name !== "python-ast") {
+      dependencies = prepareBaselineDependencies(rootDir, temporary, current);
+      warnings.push(`HEAD 依赖声明环境：${dependencies.summary.state}，复用 ${dependencies.summary.copiedPackages} 个包、${dependencies.summary.copiedFiles} 个声明/JSON 文件，跳过 ${dependencies.summary.skippedFiles} 个输入。${dependencies.summary.reasons.map(item => `${item.code}: ${item.count}`).join("；")}`);
+      warnings.push(dependencies.summary.notice);
+    }
     const captured = await captureVersion(temporary);
     base = captured.snapshot; oldSources = captured.sources;
     base.rootDir = rootDir;
     // Physical staging paths must not make immutable HEAD identities change on every refresh.
-    base.id = `baseline:${sha(JSON.stringify({ head: git.head, scope: git.scope, files: base.files.map((file) => [file.path, file.hash]), inputs: base.configuration.inputs, analyzer: base.analyzer, dependencies: dependencies.summary.identity })).slice(0, 24)}`;
+    base.id = `baseline:${sha(JSON.stringify({ head: git.head, scope: git.scope, files: base.files.map((file) => [file.path, file.hash]), inputs: base.configuration.inputs, analyzer: base.analyzer, dependencies: dependencies?.summary.identity ?? null })).slice(0, 24)}`;
     // Both graphs now contain plain captured data only. Staging must disappear
     // before freshness checks, especially when a custom cache is in the project.
     discardBaseline();

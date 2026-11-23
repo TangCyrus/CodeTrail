@@ -1,11 +1,11 @@
 import { createHash } from "node:crypto";
 import type { AnalysisSnapshot, ComparisonSymbol, ImpactFocus, CapturedSource, ChangeHunk, ComparisonPath, ComparisonReport, ComparisonSide, FileChange, GitBaseline, ImpactStep, SymbolMapping } from "@codetrail/shared";
 import { ProjectExplorer } from "./explorer.js";
-import { summarizeResolution } from "@codetrail/shared";
+import { isTestSourcePath, summarizeResolution } from "@codetrail/shared";
 
 const id = (value: string) => createHash("sha256").update(value).digest("hex").slice(0, 24);
 const normalizeEol = (value: string) => value.replace(/\r\n?/g, "\n");
-export const isTestPath = (path: string): boolean => /(?:^|\/)(?:__tests__|tests?)(?:\/|$)|\.(?:test|spec)\.[jt]sx?$/i.test(path);
+export const isTestPath = isTestSourcePath;
 
 /** Bounded line LCS, trimmed before allocation. Coarse ranges are explicitly marked. */
 export function changedLines(oldText: string, newText: string): ChangeHunk[] {

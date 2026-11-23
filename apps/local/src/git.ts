@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import { lstatSync, mkdirSync, realpathSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import type { GitBaseline } from "@codetrail/shared";
+import { isPythonEnvironmentPath, isSourcePath } from "@codetrail/shared";
 
 export interface GitTreeEntry { path: string; oid: string; bytes: number; mode: string }
 export interface GitInspection extends GitBaseline {
@@ -15,7 +16,7 @@ export interface GitInspection extends GitBaseline {
 const slash = (value: string) => value.replaceAll("\\", "/");
 const within = (root: string, target: string) => { const relative = path.relative(root, target); return relative === "" || relative !== ".." && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative); };
 export const sha = (value: string | Buffer): string => createHash("sha256").update(value).digest("hex");
-export const isSourcePath = (value: string): boolean => /\.[jt]sx?$/i.test(value);
+export { isSourcePath };
 
 /** No shell, optional locks, executable filters, prompts, replace refs or lazy network fetching. */
 function git(directory: string, args: string[], signal?: AbortSignal, maxBuffer = 8 * 1024 * 1024, input?: string): Promise<Buffer> {
@@ -83,7 +84,7 @@ function allowedHistoricalPath(name: string): boolean {
   const parts = name.split("/");
   if (path.isAbsolute(name) || name.includes("\\") || parts.some((part) => !part || part === "." || part === ".." || /[:\x00-\x1f]/.test(part)
     || /[. ]$/.test(part) || /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i.test(part)
-    || [".git", "node_modules", "dist", "build", "coverage", ".next", ".npm-cache", ".codetrail"].includes(part.toLowerCase()) || /^\.env(?:\.|$)/i.test(part))) return false;
+    || [".git", "node_modules", "dist", "build", "coverage", ".next", ".npm-cache", ".codetrail"].includes(part.toLowerCase()) || isPythonEnvironmentPath(part) || /^\.env(?:\.|$)/i.test(part))) return false;
   return isSourcePath(name) || name.endsWith(".json") || name === "pnpm-workspace.yaml" || name === "pnpm-lock.yaml" || [".gitignore", ".codetrailignore"].includes(parts.at(-1)!);
 }
 

@@ -1,6 +1,6 @@
 ---
 name: codetrail-understand
-description: "Use CodeTrail MCP to understand an unfamiliar TS/JS project, locate architectural entry points and key code, or build a source-backed reading plan. Use when the user asks about architecture, callers, dependencies, or how to read a project; small self-contained edits do not need a full project tour."
+description: "Use CodeTrail MCP to understand an unfamiliar TS/JS or Python project, locate architectural entry points and key code, or build a source-backed reading plan. Use when the user asks about architecture, callers, dependencies, or how to read a project; small self-contained edits do not need a full project tour."
 ---
 
 # Understand a project with CodeTrail
@@ -8,6 +8,8 @@ description: "Use CodeTrail MCP to understand an unfamiliar TS/JS project, locat
 Use the connected CodeTrail tools for structural facts, then explain them in the user's language. They read the project selected when the MCP process was started. Check `project.rootDir` before using results; if it is the wrong project, report the mismatch and use the host's normal file tools within the user's requested scope. Do not send a different root through tool arguments.
 
 Start with `project_overview`. For a new investigation of current code, use `refresh: true`. Pin the returned `snapshotId` in subsequent calls. Inspect `status`, `stale`, `unresolved`, diagnostics and limitations; `complete` means no analysis diagnostics, not a complete dependency graph. If edits make a result stale, refresh and locate the symbol again. Do not reuse a node ID across snapshots without confirming it.
+
+For Python, check `analyzer`, `languages`, and Python parser diagnostics before drawing graph conclusions. Source may still be available when the interpreter is missing. Python edges cover captured local bindings and imports; dynamic dispatch and cross-language relationships require direct source inspection.
 
 Choose calls according to the question:
 

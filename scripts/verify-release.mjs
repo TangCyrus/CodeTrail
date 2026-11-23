@@ -30,6 +30,13 @@ assert.ok(!manifest.files.some((file) => file.path.split("/").includes("artifact
 const cli = path.join(bundle, "apps/local/dist/cli.js");
 const analyzed = JSON.parse((await execute(process.execPath, [cli, "analyze", path.join(bundle, "examples/react-checkout")], { cwd: verification, env: isolatedEnv, windowsHide: true, timeout: 30_000, maxBuffer: 8 * 1024 * 1024 })).stdout);
 assert.equal(analyzed.status, "complete"); assert.ok(analyzed.relations.some((edge) => edge.kind === "RENDERS"));
+const python = JSON.parse((await execute(process.execPath, [cli, "analyze", path.join(bundle, "examples/python-order")], { cwd: verification, env: isolatedEnv, windowsHide: true, timeout: 30_000, maxBuffer: 8 * 1024 * 1024 })).stdout);
+assert.equal(python.analyzer.name, "python-ast");
+assert.equal(python.files.length, 5);
+if (python.status === "complete" || process.env.CODETRAIL_REQUIRE_PYTHON === "1") {
+  assert.equal(python.status, "complete");
+  assert.ok(python.relations.some(edge => edge.kind === "CALLS" && edge.resolution === "python-binding"));
+} else assert.ok(python.diagnostics.some(item => ["PYTHON_UNAVAILABLE", "PYTHON_VERSION"].includes(item.code)), JSON.stringify(python.diagnostics));
 const launcher = path.join(verification, "launcher-check.ps1"); writeFileSync(launcher, 'param([string]$Launcher)\n& $Launcher --help\nexit $LASTEXITCODE\n');
 assert.match((await execute("powershell.exe", ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", launcher, path.join(bundle, "codetrail.cmd")], { cwd: verification, env: isolatedEnv, windowsHide: true, timeout: 10_000 })).stdout, /CodeTrail/);
 const demoOutput = (await execute(process.execPath, [path.join(bundle, "scripts/prepare-demo.mjs"), "--json"], { cwd: verification, env: isolatedEnv, windowsHide: true, timeout: 15_000 })).stdout;

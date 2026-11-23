@@ -3,6 +3,7 @@ import { lstatSync, readFileSync, readdirSync, realpathSync } from "node:fs";
 import path from "node:path";
 import ignore, { type Ignore } from "ignore";
 import type { AnalysisDiagnostic, AnalyzeRequest, SkippedPath } from "@codetrail/shared";
+import { isPythonEnvironmentPath, isSourcePath } from "@codetrail/shared";
 
 export const slash = (value: string): string => value.replaceAll("\\", "/");
 export const hash = (value: string | Buffer): string => createHash("sha256").update(value).digest("hex");
@@ -11,7 +12,6 @@ export function within(root: string, target: string): boolean {
   return relative === "" || (!relative.startsWith(`..${path.sep}`) && relative !== ".." && !path.isAbsolute(relative));
 }
 
-const SOURCE = /\.(?:ts|tsx|js|jsx)$/i;
 const HARD_DIRS = new Set([".git", "node_modules", "dist", "build", "coverage", ".next", ".npm-cache", ".codetrail"]);
 interface IgnoreLayer { base: string; matcher: Ignore }
 export interface ScannedFile { absolutePath: string; path: string; text: string; hash: string; bytes: number }
@@ -61,7 +61,7 @@ export function scanProject(request: AnalyzeRequest): ScanResult {
     for (const entry of entries) {
       const absolute = path.join(directory, entry.name);
       if (entry.isSymbolicLink()) { skip(absolute, "symlink"); continue; }
-      if ((entry.isDirectory() && HARD_DIRS.has(entry.name)) || /^\.env(?:\.|$)/.test(entry.name)) {
+      if ((entry.isDirectory() && (HARD_DIRS.has(entry.name) || isPythonEnvironmentPath(entry.name))) || /^\.env(?:\.|$)/.test(entry.name)) {
         skip(absolute, "ignored"); continue;
       }
       let ignored = false;
@@ -73,7 +73,7 @@ export function scanProject(request: AnalyzeRequest): ScanResult {
       }
       if (ignored) { skip(absolute, "ignored"); continue; }
       if (entry.isDirectory()) { walk(absolute, layers); continue; }
-      if (!entry.isFile() || !SOURCE.test(entry.name)) continue;
+      if (!entry.isFile() || !isSourcePath(entry.name)) continue;
       if (result.files.size >= maxFiles) { skip(absolute, "file-limit"); continue; }
       try {
         const info = lstatSync(absolute);

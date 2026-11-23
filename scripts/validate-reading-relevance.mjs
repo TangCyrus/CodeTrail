@@ -28,7 +28,7 @@ const cases=[
 ];
 const results=[];
 for(const scenario of cases){
- const cache=path.join(run,scenario.id),client=new Client({name:'codetrail-task-reading-acceptance',version:'0.11.0'}),calls=[];
+ const cache=path.join(run,scenario.id),client=new Client({name:'codetrail-task-reading-acceptance',version:'0.12.0'}),calls=[];
  const result={project:scenario.id,passed:false,modelCalls:0};
  async function call(name,args){const start=performance.now(),response=await client.callTool({name,arguments:args},{timeout:90000});calls.push({name,args,elapsedMs:Math.round(performance.now()-start),response});writeFileSync(path.join(run,scenario.id+'-calls.json'),JSON.stringify(calls,null,2));assert.notEqual(response.isError,true,JSON.stringify(response));assert.ok(response.content[0].text.length<=48000);assert.equal(response.structuredContent.sourceTrust,'untrusted-repository-data');return response.structuredContent;}
  try{
@@ -38,7 +38,7 @@ for(const scenario of cases){
    assert.equal(execFileSync('git',['--no-optional-locks','-c','core.fsmonitor=false','-C',scenario.project,'status','--porcelain'],{encoding:'utf8',windowsHide:true}).trim(),'');
   }
   await client.connect(new StdioClientTransport({command:process.execPath,args:[path.join(root,'apps/local/dist/cli.js'),'mcp',scenario.project,'--data-dir',cache],stderr:'pipe'}));
-  result.server=client.getServerVersion();assert.equal(result.server.version,'0.11.0');
+  result.server=client.getServerVersion();assert.equal(result.server.version,'0.12.0');
   const overview=await call('project_overview',{refresh:true}),pin={snapshotId:overview.snapshotId};
   assert.equal(overview.project.rootDir,scenario.project);assert.equal(overview.stale,false);assert.equal(overview.statistics.parseErrors,0);
   if(scenario.id==='self')assert.equal(overview.status,'complete');

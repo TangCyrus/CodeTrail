@@ -1,4 +1,4 @@
-# Agent 接入说明（0.11.0）
+# Agent 接入说明（0.12.0）
 
 CodeTrail 现在提供本地 MCP 服务和两个配套 Skill，让 Coding Agent 查询架构、阅读顺序、符号关系、源码证据及 Git 改动影响。浏览器工作台仍可独立运行，也可以与 MCP 共用快照。
 
@@ -9,6 +9,8 @@ CodeTrail 现在提供本地 MCP 服务和两个配套 Skill，让 Coding Agent 
 首个完成协议和核心流程验收的宿主是 **Codex CLI 0.166.0-alpha.6 的 app-server**；0.9.0 另在 **0.167.0-alpha.3.2** 复验六个工具和两个 Skill，运行环境为 Windows 11 / Node.js 24.20.0。尚未实际验收其他宿主、操作系统或模型自主选工具的效果。
 
 ## 准备
+
+Python 项目复用六个 MCP 工具。确认 MCP 进程可从 PATH 找到 Python 3.10+，或在该服务的环境中设置 `CODETRAIL_PYTHON` 为项目外解释器的绝对路径。`project_overview` 返回 `analyzer` 和 `languages`，可用来检查是否完成 Python 解析。[Python 使用说明](Python使用说明.md)
 
 0.10.0 的 `compare_worktree` 增加 `baselineDependencies`，说明 HEAD 的辅助类型环境：policy、state、copiedFiles/copiedBytes/copiedPackages、skippedFiles、reasons、最多八个 skippedPackages 样例及 omittedSkippedPackages。state 为 available 只表示捕获集合通过核对，不表示历史依赖已完整还原；partial/unavailable/not-captured 需结合两侧 status 和诊断判断。旧快照可能没有这个字段。
 
@@ -44,7 +46,7 @@ npm ci --ignore-scripts
 npm run build
 ```
 
-预编译 **0.11.0** ZIP 已包含服务、依赖、Skill 和配置生成脚本，解压后可跳过安装及构建。以前的 0.1.0 ZIP 不含 MCP。
+预编译 **0.12.0** ZIP 已包含服务、依赖、Skill 和配置生成脚本，解压后可跳过安装及构建。以前的 0.1.0 ZIP 不含 MCP。
 
 ## 生成接入包
 

@@ -57,7 +57,7 @@ export default function App() {
     try {
       const result = await api<ProjectOverview>(snapshotPath(id, "/overview"));
       setOverview(result); setHistory([null]); setGraph(null); setActiveEdge(null); setDiagnosticMode(false); setError("");
-      const initial = result.files.find((file) => /(?:^|\/)(?:entry|main|index)\.[jt]sx?$/.test(file.path)) ?? result.files[0] ?? null;
+      const initial = result.files.find((file) => /(?:^|\/)(?:entry|main|index|__main__)\.(?:[jt]sx?|py)$/.test(file.path)) ?? result.files[0] ?? null;
       setSelected(initial); setTarget(initial ? { fileId: initial.id } : null); setSourceOpen(false);
       setExpandedModules(new Set(initial ? [initial.moduleId] : []));
     } catch (failure) { setError(messageOf(failure)); }

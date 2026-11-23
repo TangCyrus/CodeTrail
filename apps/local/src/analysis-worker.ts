@@ -3,8 +3,10 @@ import { analyzeProject } from "@codetrail/analyzer";
 import type { AnalyzeRequest, CapturedSource } from "@codetrail/shared";
 
 let sources: CapturedSource[] = [];
+const { pythonProjectRoot, ...request } = workerData as AnalyzeRequest & { pythonProjectRoot?: string };
 try {
-  const snapshot = analyzeProject(workerData as AnalyzeRequest, {
+  const snapshot = analyzeProject(request, {
+    ...(pythonProjectRoot ? { pythonProjectRoot } : {}),
     onProgress: (phase) => parentPort!.postMessage({ type: "progress", phase }),
     onSources: (captured) => { sources = captured; },
   });
