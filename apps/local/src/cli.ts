@@ -11,15 +11,17 @@ const HELP = `CodeTrail — local code explorer
 Usage: codetrail analyze <directory> [--out <snapshot.json>] [--max-files <count>]
        codetrail open <directory> [--port <port>] [--data-dir <cache-directory>] [--no-browser]
        codetrail mcp <directory> [--data-dir <cache-directory>] [--workbench]
+       codetrail mcp --workspace [--data-dir <cache-directory>] [--workbench]
 
 Without --out, writes the snapshot JSON to stdout. Summary goes to stderr.
 open serves the browser workbench on 127.0.0.1. Analysis never executes project code or uses AI.
+--workspace uses the directory supplied by the MCP host when starting this process.
 `;
 
 async function main(args: string[]): Promise<void> {
   if (args.length === 0 || args[0] === "--help" || args[0] === "-h") { process.stdout.write(HELP); return; }
   const [command, directory, ...rest] = args;
-  if (command === "mcp" && directory && !directory.startsWith("--")) {
+  if (command === "mcp" && directory && (directory === "--workspace" || !directory.startsWith("--"))) {
     let dataDirectory: string | undefined;
     let workbench = false;
     const seen = new Set<string>();
@@ -32,7 +34,8 @@ async function main(args: string[]): Promise<void> {
       else throw new Error(`Invalid MCP option: ${flag}`);
     }
     const { runMcp } = await import("./mcp.js");
-    await runMcp({ rootDir: directory, workbench, ...(dataDirectory ? { dataDirectory } : {}) });
+    const target = directory === "--workspace" ? { workspace: true as const } : { rootDir: directory };
+    await runMcp({ ...target, workbench, ...(dataDirectory ? { dataDirectory } : {}) });
     return;
   }
   if (command === "open" && directory && !directory.startsWith("--")) {

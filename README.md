@@ -6,9 +6,13 @@
 
 从旧版本升级时，命令、MCP 服务名、Skill、环境变量及忽略文件需要一起切换，见 [0.3.0 迁移说明](docs/命名迁移说明.md)。
 
-当前为 **0.12.0 本地 Agent 接入试用版**。支持 TS/JS、Python 和混合项目，提供六个 MCP 工具与两个 Skill。首个验收宿主为 Codex，浏览器工作台可独立使用或共享 MCP 快照。真实用户效果和模型自主调用、语义解释质量仍待验证。
+当前为 **0.14.0 本地 Agent 接入试用版**。支持 TS/JS、Python 和混合项目，提供六个 MCP 工具与两个 Skill。首个验收宿主为 Codex，浏览器工作台可独立使用或共享 MCP 快照。真实用户效果和模型自主调用、语义解释质量仍待验证。
 
 Agent 接入见 [Agent 接入说明](docs/Agent接入说明.md)，独立工作台见 [MVP 安装说明](docs/MVP安装说明.md)，能力边界见 [已知限制](docs/已知限制.md)。Windows 预编译 ZIP 包含 MCP、Skill 和生产依赖。运行需要 Node.js 24.x，改动比较另需 Git，Python 解析另需 Python 3.10+。
+
+0.14.0 为 `$codetrail-understand` 增加新手项目导览和排查。它按目录给出有源码入口的模块卡片，说明模块之间的关系并推荐先读的核心模块。粘贴报错、Python traceback 或 JS 堆栈后，可定位项目内源码或列出同名符号候选。源码分析诊断单独显示，运行时原因依赖复现和进一步验证。
+
+0.13.0 的 MCP 支持 `mcp --workspace`。Codex 为当前项目发起工具调用时，CodeTrail 使用宿主传给进程的工作目录。项目切换后，在新项目发消息即可分析，快照与 Git 比较按项目隔离。也可以显式指定固定项目目录。
 
 0.12.0 将 `.py` 文件接入架构概览、搜索、图谱、阅读推荐、源码证据和 Git HEAD 改动影响。支持函数、类、方法、项目内导入，以及可确定的静态调用。Python 与 TS/JS 可以出现在同一快照，跨语言调用仍未解析。[Python 使用说明](docs/Python使用说明.md)
 
@@ -27,10 +31,12 @@ Agent 接入见 [Agent 接入说明](docs/Agent接入说明.md)，独立工作�
 源码完成下方构建后，或在预编译包根目录，生成接入包：
 
 ```powershell
-node scripts/setup-codex.mjs "D:\你的项目" --out "D:\CodeTrail接入包"
+node scripts/setup-codex.mjs --workspace --out "D:\CodeTrail接入包"
 ```
 
-按 [接入说明](docs/Agent接入说明.md) 合并生成的 Codex 配置、安装两个 Skill，再通过 `$codetrail-understand` 或 `$codetrail-impact` 使用。生成器不会修改现有用户配置。宿主直接启动 stdio 服务，日常无需手动另开 CLI；加 `--workbench` 可提供同快照的本地证据页面。
+按 [接入说明](docs/Agent接入说明.md) 合并生成的 Codex 配置、安装两个 Skill，再通过 `$codetrail-understand` 或 `$codetrail-impact` 使用。接入包默认启用项目图谱工作台。使用 `$codetrail-understand` 导览新项目时，Codex 会打开当前项目的图谱，与聊天共用快照。只需 MCP 工具时，生成接入包可加 `--no-workbench`。
+
+自动跟随模式下，MCP 配置的 `cwd` 留空。要固定分析某个目录，用该目录替代命令中的 `--workspace`。首次安装或升级后重载一次 Codex。
 
 CodeTrail MCP 自身不调用模型；工具返回的源码片段会进入宿主上下文，其数据发送遵循宿主配置。
 

@@ -1,6 +1,8 @@
-# Agent 接入说明（0.12.0）
+# Agent 接入说明（0.14.0）
 
 CodeTrail 现在提供本地 MCP 服务和两个配套 Skill，让 Coding Agent 查询架构、阅读顺序、符号关系、源码证据及 Git 改动影响。浏览器工作台仍可独立运行，也可以与 MCP 共用快照。
+
+0.13.0 推荐使用 `mcp --workspace`，由 Codex 为每个项目提供进程工作目录。切换到另一个项目后直接在该项目发消息。同一聊天切换工作目录时，下一轮任务使用新目录。此前的固定目录模式仍可使用。使用新版前重载宿主一次，自动模式下将该服务器的 `cwd` 留空。
 
 0.9.0 的调用证据支持封闭对象方法 this、内联嵌套对象别名及有依据的原生 bind/call/apply 函数体来源。读取 `symbol_context` 时应同时核对 `supportingEvidenceIds` 和缺口的 `reasonDetail`；比较时通过同一 `comparisonId` 和明确的 `side` 取旧/新证据。原生 API 的外部引用与补充的函数体调用可以共存，不能据此宣称外部引用已消除。完整口径见 [本轮验证记录](this与嵌套别名验证记录.md)。
 
@@ -46,19 +48,19 @@ npm ci --ignore-scripts
 npm run build
 ```
 
-预编译 **0.12.0** ZIP 已包含服务、依赖、Skill 和配置生成脚本，解压后可跳过安装及构建。以前的 0.1.0 ZIP 不含 MCP。
+预编译 **0.14.0** ZIP 已包含服务、依赖、Skill 和配置生成脚本，解压后可跳过安装及构建。以前的 0.1.0 ZIP 不含 MCP。
 
 ## 生成接入包
 
-在 CodeTrail 源码或预编译包根目录执行，替换两个路径：
+在 CodeTrail 源码或预编译包根目录执行，替换接入包路径。
 
 ```powershell
-node scripts/setup-codex.mjs "D:\你的项目" --out "D:\CodeTrail接入包"
+node scripts/setup-codex.mjs --workspace --out "D:\CodeTrail接入包"
 ```
 
 输出目录必须尚不存在，避免覆盖已有配置。接入包包含：
 
-- `config.toml`：使用当前 Node 和已构建服务的绝对路径，将一个项目固定为分析根目录。
+- `config.toml`：使用当前 Node 和已构建服务的绝对路径，默认跟随宿主工作目录。把 `--workspace` 换成目标项目路径即可生成固定目录配置。
 - `skills/codetrail-understand/`：理解架构、定位关键代码和推荐阅读顺序。
 - `skills/codetrail-impact/`：修改前理解关联、修改后核实 HEAD 影响与旧新证据。
 - `README.txt`：安装提示。首次查询后还会生成 `cache/`。
@@ -68,7 +70,7 @@ node scripts/setup-codex.mjs "D:\你的项目" --out "D:\CodeTrail接入包"
 ## 接入 Codex
 
 1. 将生成的 `config.toml` 内容合并到 Codex 用户配置 `~/.codex/config.toml`，或可信项目的 `.codex/config.toml`。已有同名 `codetrail` 服务时先核对，勿重复同名 TOML 表。
-2. 将接入包中的两个 Skill 文件夹复制到目标项目的 `.agents/skills/`；目录结构应是 `.agents/skills/codetrail-understand/SKILL.md` 和 `.agents/skills/codetrail-impact/SKILL.md`。已有同名 Skill 时先比较内容。
+2. 将接入包中的两个 Skill 文件夹复制到用户的 `~/.agents/skills/`，可供各个项目使用。只用于一个项目时可放到该项目的 `.agents/skills/`。已有同名 Skill 时先比较内容。
 3. 重新加载或重启宿主，在 MCP 状态中确认 `codetrail` 已连接并列出六个工具。Codex CLI 可用 `codex mcp list` 检查配置，在交互界面使用 `/mcp` 检查连接。
 4. 在目标项目中开始新会话，通过下面两个任务检查接入。
 
@@ -79,7 +81,7 @@ node scripts/setup-codex.mjs "D:\你的项目" --out "D:\CodeTrail接入包"
 ```toml
 [mcp_servers.codetrail]
 command = "D:/tools/node/node.exe"
-args = ["D:/tools/codetrail/apps/local/dist/cli.js", "mcp", "D:/your-project", "--data-dir", "D:/CodeTrail-kit/cache"]
+args = ["D:/tools/codetrail/apps/local/dist/cli.js", "mcp", "--workspace", "--data-dir", "D:/CodeTrail-kit/cache"]
 startup_timeout_sec = 20
 tool_timeout_sec = 90
 ```
@@ -93,11 +95,16 @@ tool_timeout_sec = 90
 理解项目：
 
 ```text
-使用 $codetrail-understand，帮我理解这个项目：先说明入口和模块关系，
-推荐从哪里开始阅读，并为关键判断提供源码位置。
+使用 $codetrail-understand，把我当成第一次看这个项目的新手。
+说明入口、各模块做什么以及它们怎样协作，选出最值得先读的模块。
+给我源码位置和阅读顺序。如果有报错，请指出先查哪里、怎么验证。
 ```
 
-预期流程是 `project_overview` → `recommend_reading` / `search_symbols` → `symbol_context` → `read_evidence`。回答应能找到快照 ID、文件路径与行号，并区分静态事实和业务推断。
+0.14.0 新手导览使用 `project_overview({refresh: true, beginner: {}})`。需要覆盖每个模块时，在同一 `snapshotId` 上按 `modulePage.nextOffset` 翻页。用返回的 `fileId`、`nodeId` 或 `evidenceId` 打开源码，再解释模块职责。核心模块排序采用入口候选、被其他生产模块使用及依赖关系，默认排除示例和测试目录的干扰。
+
+开始新项目导览时，理解项目 Skill 会先检查 `project.rootDir`，再用该结果里的 `workbenchUrl` 打开项目图谱。支持 Codex 面板时在当前聊天旁打开，其余宿主可点击聊天里的本机会话链接。切到新项目后使用它的新链接。
+
+排查时把相关报错行和堆栈传给 `beginner.symptom`。`reported-location` 定位到当前快照内的文件和行，`name-match` 提供同名候选，`none` 表示需补充复现步骤或报错。`analysisDiagnostics` 单独列出静态分析发现的错误与警告。可用 `symbol_context` 反查调用方，核实具体输入和执行时的根因。
 
 核实已有改动：
 
@@ -112,7 +119,7 @@ tool_timeout_sec = 90
 
 ## 六个工具与结果约定
 
-- `project_overview({refresh?})`：返回架构摘要与 `snapshotId`。无快照时自动分析，已有快照默认复用并检查过期；`refresh: true` 创建新快照。
+- `project_overview({refresh?, snapshotId?, beginner?})`：默认返回架构摘要与 `snapshotId`。`beginner: {moduleOffset?, moduleLimit?, symptom?}` 启用模块卡片、核心模块、阅读路线和排查线索。模块页默认 6 个，最多 8 个，翻页时须提供快照 ID。报错文本限 6,000 字符。`refresh: true` 与已有 `snapshotId` 不能同时使用。
 - `search_symbols({snapshotId, query, limit?})`：按名称和路径检索模块、文件、符号，最多 20 个结果。返回总匹配数和截断标志。
 - `symbol_context({snapshotId, nodeId, depth?, maxNodes?, includeTypes?})`：最多两跳、40 个节点和 40 组关系。默认一跳、20 节点，排除规则候选，引用关系可见。证据 ID 可单独读取。
 - `read_evidence(...)`：读取一个保留快照中的源码窗口。传 `snapshotId`，或 `comparisonId` 加 `side: base/current`，两种方式不能混用；另选一个 `evidenceId`、符号 `nodeId` 或 `fileId`。默认 40 行，最多 80 行；`line` 用于继续读取。
@@ -135,15 +142,15 @@ tool_timeout_sec = 90
 
 ## 打开共享证据工作台
 
-生成接入包时加 `--workbench`：
+接入包默认启用图谱。以下命令生成随 Codex 工作区切换的配置。
 
 ```powershell
-node scripts/setup-codex.mjs "D:\你的项目" --out "D:\CodeTrail接入包带界面" --workbench
+node scripts/setup-codex.mjs --workspace --out "D:\CodeTrail接入包带界面"
 ```
 
-工具返回 `workbenchUrl`，浏览器打开即可看到同一 MCP 进程的快照和 Git 比较。地址绑定 `127.0.0.1` 的随机端口，需要完整会话链接，不自动打开浏览器。服务退出后链接失效。
+工具返回 `workbenchUrl`。`$codetrail-understand` 在项目根目录核对通过后打开对应的架构图，与聊天共用快照和 Git 比较。链接绑定本机随机端口，需要保留完整的会话片段。服务退出后链接失效。
 
-默认 stdio 模式不监听 HTTP 端口。MCP 模式的可选工作台固定关闭内置 AI 解释，密钥和模型未配置；解释由宿主 Agent 使用取得的证据完成。原有独立工作台的按需 AI 配置保持原规则。
+只需工具的接入包可加 `--no-workbench`，此时只使用 stdio。已有手工写入的配置可检查 `mcp` 的 `args` 是否包含 `--workbench`。MCP 工作台的解释由宿主 Agent 使用取得的证据完成，内置 AI 解释保持关闭。
 
 ## 数据与权限
 
@@ -172,6 +179,6 @@ npm run validate:codex
 npm run check
 ```
 
-`validate:codex` 使用本机 Codex app-server、隔离的配置目录与自有 Git 演示项目，实际发现 Skill 和工具并通过宿主发起工具调用；不修改用户配置、不加载用户凭据、不启动模型生成。若 Codex 不在 PATH，可通过 `CODETRAIL_CODEX_EXE` 指定可执行文件。
+`validate:codex` 使用本机 Codex app-server、隔离配置和两个 Git 演示项目，验证项目切换、同一聊天下一轮换目录、跨项目 ID 拒绝及正常工具调用。切换探针使用本机环回占位地址，不加载用户凭据或调用外部模型。若 Codex 不在 PATH，可通过 `CODETRAIL_CODEX_EXE` 指定可执行文件。
 
 它验证宿主接入和工具链路，**没有验证模型是否自主选择合适的工具、抵抗注入指令，或准确解释业务**。相关人工任务试用仍待开展；可使用[试用方案](用户试用方案.md)、[任务卡](试用任务卡.md)和[反馈模板](用户试用反馈模板.md)组织首轮，工程准备见[预跑记录](试用预跑记录.md)。验收明细见 [第六阶段验证记录](第六阶段验证记录.md)。

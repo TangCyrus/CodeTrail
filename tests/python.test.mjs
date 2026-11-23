@@ -131,6 +131,11 @@ test("real Python MCP uses a Git baseline, locates related tests, and preserves 
   assert.equal(overview.analyzer.name, "python-ast");
   assert.deepEqual(overview.languages, ["py"]);
   const pin = { snapshotId: overview.snapshotId };
+  const trace = 'Traceback (most recent call last):\n  File "main.py", line 5, in main\n  File "orders/service.py", line 10, in submit\nValueError: quantity';
+  const beginner = await call("project_overview", { ...pin, beginner: { symptom: trace } });
+  assert.equal(beginner.beginner.triage.leads.kind, "reported-location");
+  assert.deepEqual(beginner.beginner.triage.leads.locations.map(item => item.path), ["orders/service.py", "main.py"]);
+  assert.equal(beginner.beginner.triage.diagnosis, "unconfirmed");
   const found = await call("search_symbols", { ...pin, query: "submit" });
   const submit = found.results.find(node => node.path === "orders/service.py" && node.name === "submit");
   assert.ok(submit);

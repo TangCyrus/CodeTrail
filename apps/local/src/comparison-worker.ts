@@ -58,7 +58,7 @@ try {
     base = captured.snapshot; oldSources = captured.sources;
     base.rootDir = rootDir;
     // Physical staging paths must not make immutable HEAD identities change on every refresh.
-    base.id = `baseline:${sha(JSON.stringify({ head: git.head, scope: git.scope, files: base.files.map((file) => [file.path, file.hash]), inputs: base.configuration.inputs, analyzer: base.analyzer, dependencies: dependencies?.summary.identity ?? null })).slice(0, 24)}`;
+    base.id = `baseline:${sha(JSON.stringify({ root: rootDir, head: git.head, scope: git.scope, files: base.files.map((file) => [file.path, file.hash]), inputs: base.configuration.inputs, analyzer: base.analyzer, dependencies: dependencies?.summary.identity ?? null })).slice(0, 24)}`;
     // Both graphs now contain plain captured data only. Staging must disappear
     // before freshness checks, especially when a custom cache is in the project.
     discardBaseline();

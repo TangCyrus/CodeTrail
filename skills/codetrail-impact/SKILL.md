@@ -5,7 +5,7 @@ description: "Use CodeTrail MCP to assess the potential impact of TS/JS or Pytho
 
 # Inspect change impact with CodeTrail
 
-CodeTrail compares the configured project's Git HEAD with actual working source, including staged, unstaged and included untracked files. It does not compare arbitrary before/after checkpoints, modify Git state, execute tests or edit source.
+CodeTrail compares the bound project's Git HEAD with actual working source, including staged, unstaged and included untracked files. Workspace mode follows the current project. After switching projects, verify `project.rootDir`, create a fresh comparison and use its IDs. It does not compare arbitrary before/after checkpoints, modify Git state, execute tests or edit source.
 
 For an authorized edit, use `project_overview` with `refresh: true` to verify the configured root and obtain a current `snapshotId`. Search the target symbols with `search_symbols`; inspect relevant `symbol_context` and `read_evidence` before modifying unfamiliar code. Perform edits with the host's normal tools within the user's scope. When the user only asks to assess existing changes, do not make edits.
 

@@ -11,7 +11,7 @@ import { summarizeResolution } from "@codetrail/shared";
 import { ObjectDispatchResolver, type DispatchFailure } from "./object-dispatch.js";
 import { BoundCallResolver } from "./bound-calls.js";
 
-const VERSION = "0.12.0";
+const VERSION = "0.14.0";
 const shortId = (prefix: string, value: string): string => `${prefix}:${hash(value).slice(0, 24)}`;
 type NamedDeclaration = ts.Declaration & { name: ts.DeclarationName };
 interface Registered { node: ts.Node; record: SymbolRecord; symbol: ts.Symbol | undefined; callable: boolean }
@@ -454,7 +454,7 @@ export class TypeScriptAnalyzer implements AnalyzerAdapter {
     const compilerVersion = pythonOnly ? python!.version : python ? `TypeScript ${ts.version}; Python ${python.version}` : ts.version;
     const snapshot: AnalysisSnapshot = {
       schemaVersion: "0.1",
-      id: shortId("snapshot", JSON.stringify({ files: files.map((file) => [file.path, file.hash]), config: compiler.configuration.hash, analyzer: VERSION, compiler: compilerVersion })),
+      id: shortId("snapshot", JSON.stringify({ root: scan.root, files: files.map((file) => [file.path, file.hash]), config: compiler.configuration.hash, analyzer: VERSION, compiler: compilerVersion })),
       rootDir: scan.root, createdAt: new Date().toISOString(),
       status: stale || diagnostics.some((entry) => entry.severity === "error" || entry.severity === "warning") ? "partial" : "complete",
       stale, analyzer: { name: analyzerName, version: VERSION, compilerVersion },

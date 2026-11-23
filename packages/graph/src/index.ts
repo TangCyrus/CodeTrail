@@ -1,5 +1,6 @@
 import type { AnalysisSnapshot, RelationRecord } from "@codetrail/shared";
 export { ProjectExplorer } from "./explorer.js";
+export { buildBeginnerGuide } from "./beginner-guide.js";
 export type { GraphOptions } from "./explorer.js";
 export { recommendReading, READING_ALGORITHM_VERSION } from "./reading.js";
 export { compareSnapshots, calculateComparisonImpact, comparisonSymbols, changedLines, isTestPath } from "./comparison.js";
