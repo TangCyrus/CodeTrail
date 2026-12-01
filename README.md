@@ -1,54 +1,45 @@
 # CodeTrail
 
-为 Coding Agent 提供带源码证据的项目架构、符号关系和改动影响，帮助开发者理解并核实 Agent 的判断。
+CodeTrail helps coding agents explain a project's architecture, trace relationships between symbols, and assess the potential impact of a change. Each relationship points back to source code so developers can check the agent's reasoning.
 
-当前 CLI 命令名为 `codetrail`，内部包使用 `@codetrail/*` 命名。
+The CLI command is `codetrail`, and internal packages use the `@codetrail/*` namespace. When upgrading from an older release, migrate the command, MCP server name, skills, environment variables, and ignore file together. See the [0.3.0 migration guide](docs/命名迁移说明.md).
 
-从旧版本升级时，命令、MCP 服务名、Skill、环境变量及忽略文件需要一起切换，见 [0.3.0 迁移说明](docs/命名迁移说明.md)。
+**Version 0.15.0 is a local preview for coding agents.** It supports TypeScript, JavaScript, Python, and mixed-language projects through six MCP tools and two skills. Codex is the first host tested. The browser workbench runs on its own or shares a snapshot with MCP. Testing with real users and evaluating models' independent tool use and explanation quality are still pending.
 
-当前为 **0.15.0 本地 Agent 接入试用版**。支持 TS/JS、Python 和混合项目，提供六个 MCP 工具与两个 Skill。首个验收宿主为 Codex，浏览器工作台可独立使用或共享 MCP 快照。真实用户效果和模型自主调用、语义解释质量仍待验证。
+Start with the [agent setup guide](docs/Agent接入说明.md), the [standalone workbench installation guide](docs/MVP安装说明.md), or the [known limitations](docs/已知限制.md). The prebuilt Windows ZIP includes the MCP server, skills, and production dependencies. It requires Node.js 24.x. Git comparisons also require Git, and Python analysis requires Python 3.10 or later.
 
-Agent 接入见 [Agent 接入说明](docs/Agent接入说明.md)，独立工作台见 [MVP 安装说明](docs/MVP安装说明.md)，能力边界见 [已知限制](docs/已知限制.md)。Windows 预编译 ZIP 包含 MCP、Skill 和生产依赖。运行需要 Node.js 24.x，改动比较另需 Git，Python 解析另需 Python 3.10+。
+## Release highlights
 
-0.15.0 将工作台改成项目地图，首屏并排展示模块目录、阅读入口和关系画布。刷新后即使复用同一快照，图谱也会重新请求；图谱请求超时可重试，模块文件仍可独立打开。
+- **0.15.0:** The workbench opens on a project map with the module directory, suggested reading entry points, and relationship graph side by side. Refreshing requests the graph again even when the snapshot is reused. If a graph request times out, you can retry it or open module files independently.
+- **0.14.1:** The architecture view suggests where to start reading. Select a node to highlight its neighbors, then use the toolbar to open the module, expand its relationships, or read its source. The narrow Codex panel retains the project name, and phones support a vertical graph layout.
+- **0.14.0:** `$codetrail-understand` adds beginner walkthroughs and troubleshooting. Module cards group source entry points by directory, explain relationships, and suggest core modules to read first. Paste an error, Python traceback, or JavaScript stack trace to find matching source locations or see candidates with the same name. Source analysis diagnostics appear separately; identifying a runtime cause still requires reproduction and verification.
+- **0.13.0:** `mcp --workspace` uses the working directory supplied by the host when Codex calls a tool. After switching projects, send a message in the new project to start analysis. Snapshots and Git comparisons are isolated by project. You can also configure a fixed project directory.
+- **0.12.0:** Python files participate in architecture overviews, search, graphs, reading recommendations, source evidence, and Git HEAD comparisons. CodeTrail recognizes functions, classes, methods, local imports, and calls it can resolve statically. Python and TS/JS can share a snapshot; cross-language calls remain unresolved. See the [Python guide](docs/Python使用说明.md).
+- **0.11.0:** Default reading recommendations defer examples and balance MCP or service integration points, startup code, and cross-module package interfaces. For a specific task, search for symbols and pass one to three `focusNodeIds` to `recommend_reading`. The route follows up to two hops of resolved calls or component relationships; it does not add unrelated code to fill ten steps. The workbench uses the same default ranking. Task-specific starting points are available through MCP. See the [reading recommendation validation](docs/任务阅读推荐验证记录.md) for the rules and same-snapshot comparisons.
+- **0.10.0:** Git HEAD analysis reuses local declarations and JSON only when package identity and the old and new lockfiles match and content hashes can be verified. Historical project source still comes from Git; current source comes from the working tree. This restored two-hop cross-package paths and reduced HEAD-side diagnostics to zero for CodeTrail itself. Unverifiable dependencies in TanStack Store remain unresolved. See the [HEAD dependency validation](docs/HEAD依赖环境验证记录.md) for provenance, rejection rules, and measurement details.
+- **0.9.0:** Search the changed files saved in a comparison for a symbol, then trace it independently through the selected version's full static graph rather than filtering a truncated overview. The overview shares its budget across starting points in turn and distinguishes path, depth, starting-point, work, and pagination limits. Focused tracing is available in MCP, the browser, and the impact skill. See the [focused path validation](docs/路径聚焦验证记录.md).
+- **0.8.0:** CodeTrail can trace `this` in methods on closed objects, aliases of inline nested objects, and native `bind`, `call`, and `apply` when supported by source evidence. Unknown receivers, writes, escapes, and extracted methods remain unresolved, with reasons. Analysis of the original TanStack Store source found two additional calls inside function bodies; unresolved sites remained at 2,035 and external references at 6,471. A separate controlled example verified the nested `this` chain and does not count as a reduction in unresolved sites in the original source. See the [validation of `this` and nested aliases](docs/this与嵌套别名验证记录.md) for the method, performance fix, and limits.
+- **0.7.0:** Object-property and interface-method calls can be resolved when their targets are evident in source. CodeTrail follows `const` aliases and newly created factory objects, but does not infer targets from reassigned members, unknown escapes, or type signatures alone. Both MCP and the workbench expose reasons and evidence for unresolved sites. On the same TanStack Store source, this resolved 40 more calls: unresolved sites fell from 2,075 to 2,035, with external references unchanged at 6,471. See the [object dispatch validation](docs/对象分发验证记录.md) and the earlier [0.6.0 factory destructuring results](docs/核心调用与外部引用验证记录.md).
 
-0.14.1 改进图谱工作台。架构首屏显示建议阅读起点；单击节点可突出相邻关系，再通过操作栏进入模块、展开关系或查看源码。Codex 窄栏保留项目名，手机支持纵向图谱。
+## Connect a coding agent
 
-0.14.0 为 `$codetrail-understand` 增加新手项目导览和排查。它按目录给出有源码入口的模块卡片，说明模块之间的关系并推荐先读的核心模块。粘贴报错、Python traceback 或 JS 堆栈后，可定位项目内源码或列出同名符号候选。源码分析诊断单独显示，运行时原因依赖复现和进一步验证。
-
-0.13.0 的 MCP 支持 `mcp --workspace`。Codex 为当前项目发起工具调用时，CodeTrail 使用宿主传给进程的工作目录。项目切换后，在新项目发消息即可分析，快照与 Git 比较按项目隔离。也可以显式指定固定项目目录。
-
-0.12.0 将 `.py` 文件接入架构概览、搜索、图谱、阅读推荐、源码证据和 Git HEAD 改动影响。支持函数、类、方法、项目内导入，以及可确定的静态调用。Python 与 TS/JS 可以出现在同一快照，跨语言调用仍未解析。[Python 使用说明](docs/Python使用说明.md)
-
-0.11.0 改进阅读的任务相关性：默认暂缓示例目录，并平衡 MCP/服务接入、启动位置和跨模块包接口；明确任务可先搜索符号，再向 `recommend_reading` 提供 1–3 个 `focusNodeIds`。任务路线仅沿两跳真实调用/组件关系展开，不用无关代码凑满十步。默认工作台同步使用新排序；指定任务起点通过 MCP 使用。规则、同快照对照与验收见[任务阅读推荐验证](docs/任务阅读推荐验证记录.md)。
-
-0.10.0 补齐 Git HEAD 的依赖声明环境：只复用包身份与旧新锁文件匹配、内容哈希可核对的本地声明/JSON，旧新项目源码仍分别来自 Git 和工作区。CodeTrail 自身 HEAD 侧恢复为 0 诊断，并恢复跨包两跳链路；TanStack Store 保留无法核对的依赖缺口。来源、拒绝规则和实跑口径见 [HEAD 依赖环境验证](docs/HEAD依赖环境验证记录.md)。
-
-0.9.0 支持按符号聚焦改动关联：先在比较保存的变化文件中搜索符号，再从指定版本的完整静态图独立追踪，避免仅筛选已经截断的概览。概览轮流分配起点预算，明确区分路径、深度、起点、工作量和分页限制；MCP、浏览器和改动影响 Skill 同步支持。详见 [路径聚焦验证](docs/路径聚焦验证记录.md)。
-
-0.8.0 增加封闭对象方法 this、内联嵌套对象别名及有源码依据的原生 bind/call/apply 追踪，未知接收者、写入、逃逸和方法提取仍保留缺口及原因。TanStack Store 原始源码新增 2 条函数体调用，真实缺口仍为 2,035、外部引用仍为 6,471；嵌套 this 链路通过独立受控样例核验，不计作原始源码的缺口减少。验证方式、性能修复和边界见 [this 与嵌套别名验证](docs/this与嵌套别名验证记录.md)。
-
-0.7.0 支持有明确源码来源的对象属性及接口方法调用：追踪 const 别名和新建工厂对象，并拒绝成员重写、未知逃逸和仅有类型签名的推断。保留的缺口附具体原因和源码依据，MCP 与工作台均可读取。TanStack Store 同源码补齐 40 处调用，真实缺口 2,075 → 2,035，外部引用仍为 6,471 处。口径、复现与边界见 [对象分发验证](docs/对象分发验证记录.md)；此前工厂解构验证见 [0.6.0 记录](docs/核心调用与外部引用验证记录.md)。
-
-## 接入 Agent
-
-源码完成下方构建后，或在预编译包根目录，生成接入包：
+Build from source as described below, or start in the root of the prebuilt package. Generate the Codex setup bundle:
 
 ```powershell
-node scripts/setup-codex.mjs --workspace --out "D:\CodeTrail接入包"
+node scripts/setup-codex.mjs --workspace --out "D:\CodeTrail-setup"
 ```
 
-按 [接入说明](docs/Agent接入说明.md) 合并生成的 Codex 配置、安装两个 Skill，再通过 `$codetrail-understand` 或 `$codetrail-impact` 使用。接入包默认启用项目图谱工作台。使用 `$codetrail-understand` 导览新项目时，Codex 会打开当前项目的图谱，与聊天共用快照。只需 MCP 工具时，生成接入包可加 `--no-workbench`。
+Follow the [setup guide](docs/Agent接入说明.md) to merge the generated Codex configuration and install both skills. Use `$codetrail-understand` to explore a project or `$codetrail-impact` to inspect a change. The bundle enables the workbench by default: when `$codetrail-understand` starts a walkthrough, Codex opens the current project's graph using the same snapshot as the chat. Add `--no-workbench` when generating the bundle if you only need the MCP tools.
 
-自动跟随模式下，MCP 配置的 `cwd` 留空。要固定分析某个目录，用该目录替代命令中的 `--workspace`。首次安装或升级后重载一次 Codex。
+Leave `cwd` unset in the MCP configuration to follow the current workspace. To analyze a fixed directory instead, replace `--workspace` in the command with that directory. Reload Codex after installation or upgrade.
 
-CodeTrail MCP 自身不调用模型；工具返回的源码片段会进入宿主上下文，其数据发送遵循宿主配置。
+The CodeTrail MCP server does not call a model. Source excerpts returned by its tools enter the host's context; the host configuration determines where those excerpts are sent.
 
-## 本地运行
+## Run the workbench locally
 
-前提：Node.js 24.x、npm 11+。改动比较另需本机 Git。当前验证环境为 Windows 11、Node.js 24.20.0、npm 11.19.0、Git 2.55.0.windows.5。
+You need Node.js 24.x and npm 11 or later. Install Git locally if you want to compare changes. The verified environment is Windows 11 with Node.js 24.20.0, npm 11.19.0, and Git 2.55.0.windows.5.
 
-在项目根目录执行：
+From the repository root:
 
 ```powershell
 npm ci --ignore-scripts
@@ -56,7 +47,7 @@ npm run build
 npm run open -- fixtures/reference-lab
 ```
 
-也可直接浏览代表样例，或创建全新的 Git 别名演示：
+To explore an example or create a fresh Git alias demo:
 
 ```powershell
 npm run open -- examples/react-checkout
@@ -65,87 +56,87 @@ npm run open -- examples/python-order
 npm run demo:git
 ```
 
-Git 演示命令在 `artifacts/demo-projects` 下创建自己的新仓库，输出启动目录；原始 `examples/git-alias` 是未初始化的基线模板。样例业务代码不需要执行。
+The Git demo creates a new repository under `artifacts/demo-projects` and prints the directory to open. The original `examples/git-alias` directory remains an uninitialized baseline template. You do not need to run the examples' application code.
 
-分析自己的项目时，替换目录即可，带空格的路径用引号包裹：
+To analyze your own project, substitute its directory. Quote paths that contain spaces:
 
 ```powershell
-npm run open -- "D:\你的项目目录"
+npm run open -- "D:\My Projects\My App"
 ```
 
-服务默认监听 `127.0.0.1:4317`，启动后自动打开浏览器。请使用终端输出的完整会话链接；凭证位于链接片段中，前端读取后会从地址栏移除。同一浏览器标签页刷新后仍可使用本次会话。按 Ctrl+C 停止服务。
+By default, the service listens on `127.0.0.1:4317` and opens a browser. Use the **full session link** printed in the terminal. Its fragment contains a credential that the frontend removes from the address bar after reading it. Refreshing the same browser tab preserves the session. Press Ctrl+C to stop the service.
 
-常用启动选项：
+Common launch options:
 
 ```powershell
 npm run open -- fixtures/reference-lab --port 4400 --no-browser
 npm run open -- fixtures/reference-lab --port 0 --data-dir artifacts/local-cache --no-browser
 ```
 
-`--port 0` 自动选择空闲端口；`--no-browser` 只输出链接；`--data-dir` 指定工具自己的缓存基目录。默认缓存位于 Windows 用户的 `%LOCALAPPDATA%/CodeTrail/cache`，按项目路径隔离，保留最近三份不同内容的快照。缓存包含所分析文件的完整源码。浏览器只能分析 CLI 已选择的目录，不能通过 API 切换到任意路径。
+`--port 0` picks an available port. `--no-browser` prints the link without opening it. `--data-dir` sets the base directory for CodeTrail's cache. On Windows, the default is `%LOCALAPPDATA%/CodeTrail/cache`. The cache is isolated by project path and keeps the three most recent snapshots with distinct content. **Snapshots contain the full source of analyzed files.** The browser can analyze only the directory selected by the CLI; the API cannot switch to an arbitrary path.
 
-工作台操作：
+### Navigate the workbench
 
-- 点击模块或文件可查看详情，双击图谱节点或使用侧栏按钮进入下一层。
-- 使用面包屑和返回按钮切换范围；Ctrl/Cmd + K 聚焦全局搜索，方向键和 Enter 选择结果。
-- 图谱与列表提供等价导航；类型引用、一般引用和回调候选可分别控制。
-- 点击连线或“证据”查看实际代码位置，再跳到带精确高亮的源码。
-- 界面定期检查输入是否变化，过期后保留旧图谱和旧源码；点击“刷新分析”生成新快照。分析期间可取消，也能继续阅读上一份结果。
-- 手机默认使用列表，目录与源码分别以单个区域展开；仍可切换只读图谱并缩放、平移。
-- 打开“阅读导览”，查看入口、功能链路与公共基础候选。展开“为什么推荐”核实结构线索，点击符号在侧栏阅读，或在图谱中展开。
-- “推荐顺序”沿已解析的调用与组件关系提供最多 10 步阅读建议。它不是运行时执行顺序；补充条目会明确标注。
-- 从推荐条目或源码侧栏加入阅读清单，在“我的清单”标记已读。进度保存到本机，刷新和重新启动后仍可读取。
-- 选择节点后打开“解释”，可切换解释代码、结构重要性、上下游三类问题，以及引导/紧凑两种阅读密度；本地事实始终可用。
+- Select a module or file to see its details. Double-click a graph node or use the sidebar to go one level deeper.
+- Use the breadcrumbs and back button to change scope. Press Ctrl+K (Cmd+K on macOS) to focus global search, then use the arrow keys and Enter to select a result.
+- The graph and list offer equivalent navigation. You can show or hide type references, general references, and callback candidates independently.
+- Select an edge or its evidence to see the code location, then jump to the highlighted source.
+- The workbench periodically checks for changed inputs. If analysis becomes stale, the previous graph and source remain available. Refresh the analysis to generate a new snapshot. You can cancel an analysis or keep reading the previous result while it runs.
+- On phones, the list opens by default, with the directory and source each expanding into a single pane. You can switch to the read-only graph to pan and zoom.
+- Open the reading guide to find candidate entry points, feature paths, and shared utilities. Expand the reason for a recommendation to inspect the structural evidence. Select a symbol to read it in the sidebar or expand it in the graph.
+- The recommended order suggests up to ten reading steps along resolved calls and component relationships. It is not a runtime execution trace. Supplementary entries are labeled.
+- Add items to your reading list from a recommendation or the source sidebar, then mark them as read in your list. Progress is stored locally across refreshes and restarts.
+- Select a node and open its explanation to ask what the code does, why it matters structurally, or what lies upstream and downstream. Choose guided or compact explanations. Local facts are always available.
 
-## 配置按需 AI
+## Configure optional AI explanations
 
-在启动工作台的 PowerShell 中设置服务端环境变量，再启动服务：
+Set the server-side environment variables in the PowerShell session where you launch the workbench:
 
 ```powershell
-$env:OPENAI_API_KEY = "替换为你的 API Key"
-$env:CODETRAIL_OPENAI_MODEL = "替换为支持 Responses 结构化输出的模型 ID"
+$env:OPENAI_API_KEY = "<your API key>"
+$env:CODETRAIL_OPENAI_MODEL = "<model ID that supports Responses API structured outputs>"
 npm run open -- fixtures/reference-lab
 ```
 
-模型需在你的账户中可用，并支持 Responses API 的 JSON Schema 结构化输出。首版要求明确设置模型，不预选可能退役或不可用的模型。也可使用 `CODETRAIL_OPENAI_API_KEY`，其优先级高于 `OPENAI_API_KEY`。程序直接读取进程环境变量，不自动加载 `.env`。
+Choose a model available to your account that supports JSON Schema structured outputs through the Responses API. CodeTrail requires an explicit model ID rather than defaulting to a model that might be unavailable or retired. `CODETRAIL_OPENAI_API_KEY` takes precedence over `OPENAI_API_KEY`. CodeTrail reads process environment variables and does not load `.env` automatically.
 
-在节点的“解释”页启用本项目的按需 AI，核对文件清单和展开的源码片段，再点击“发送以上片段并用 AI 解释”。每次服务启动默认关闭 AI；配置、启用、搜索和阅读操作本身均不会发起模型请求。密钥由本地服务读取，浏览器不输入、不保存密钥。
+In a node's explanation view, enable on-demand AI for the project, review the file list and expanded source excerpts, then choose the action to send those excerpts for explanation. AI starts **off** each time the service starts. Configuring or enabling it, searching, and reading do not trigger model requests. Only the local service reads the key; the browser neither collects nor stores it.
 
-默认请求地址为 `https://api.openai.com/v1/responses`。发送内容包括所选节点的相对路径、签名、本地事实及选定证据片段；片段取自当前快照，截断位置可见。上下文最多 18,000 个字符、12 段证据，默认输出上限 3,200 tokens、超时 30 秒、同时最多 2 个请求。字符数是上下文 JSON 的长度，不是 token 估算，也不包含固定系统指令。
+The default endpoint is `https://api.openai.com/v1/responses`. The request includes the selected node's relative path, signature, local facts, and selected evidence excerpts from the current snapshot. Truncation is visible in the preview. Context is limited to 18,000 characters and 12 evidence excerpts. The character count measures the context JSON, not tokens, and excludes the fixed system instructions. The default output limit is 3,200 tokens, the timeout is 30 seconds, and at most two requests can run concurrently.
 
-每条 AI 说明必须引用当前发送范围内的有效证据 ID。引用校验不证明解释语义正确，界面将 AI 说明、推断和本地事实分别标注。引用失效、输出不完整、服务错误、超时或取消时保留本地说明；取消也会中止上游请求，已产生的服务端用量仍由供应商计费。
+Each AI explanation must cite valid evidence IDs from the context actually sent. Valid citations do not prove an explanation is correct; the workbench labels AI explanations, inferences, and local facts separately. Local explanations remain available if citations fail validation, output is incomplete, or a request fails, times out, or is canceled. Canceling also aborts the upstream request, but the provider may still bill for usage already incurred.
 
-AI 结果按快照、上下文、问题、阅读密度、模型、端点及提示版本缓存在本机 SQLite 中。同一上下文可复用；“有误”反馈会移除该条缓存，“清除本项目的 AI 解释缓存”可删除解释结果。缓存含源码片段和模型输出。
+AI results are cached in local SQLite storage by snapshot, context, question, reading density, model, endpoint, and prompt version. An identical context can reuse a result. Marking a result as incorrect removes its cache entry. You can also clear the project's entire explanation cache. The cache contains source excerpts and model output.
 
-可选的 `CODETRAIL_OPENAI_REASONING_EFFORT` 支持 `minimal/low/medium/high`，仅在所选模型支持对应值时设置。`CODETRAIL_OPENAI_BASE_URL` 可覆盖服务端地址，必须使用 HTTPS；环回 HTTP 仅用于受控本地测试。接口格式依据 [OpenAI Structured Outputs 官方指南](https://developers.openai.com/api/docs/guides/structured-outputs)。
+Set `CODETRAIL_OPENAI_REASONING_EFFORT` to `minimal`, `low`, `medium`, or `high` only if your model supports that value. `CODETRAIL_OPENAI_BASE_URL` overrides the service endpoint. HTTPS is required except for loopback HTTP in controlled local tests. See the [OpenAI Structured Outputs guide](https://developers.openai.com/api/docs/guides/structured-outputs) for the API format.
 
-## Git 改动影响
+## Assess the impact of Git changes
 
-启动一个已有 Git 仓库或其子目录：
+Open an existing Git repository or one of its subdirectories:
 
 ```powershell
-npm run open -- "D:\你的 Git 项目目录"
+npm run open -- "D:\My Projects\My Git Repo"
 ```
 
-打开“改动影响”，点击“比较当前改动”。比较口径固定为 **当前 HEAD 提交与工作区实际文件内容**，包含已暂存和未暂存修改，范围内的未跟踪源码另标“未跟踪”。选择子目录时只比较该目录，不扩大源码范围到仓库其他位置。工具不会为目标项目初始化 Git、提交、切换分支或安装依赖。
+Open the change impact view and start a comparison. CodeTrail compares **the current HEAD commit with the actual contents of the working tree**, including staged and unstaged changes. Untracked source files within scope are labeled separately. Selecting a subdirectory limits the comparison to that directory. CodeTrail does not initialize Git, commit, switch branches, or install dependencies in the target project.
 
-- “变更清单”显示新增、修改、删除、重命名候选及解析范围变化。展开条目可查看改动行范围、签名/导出/实现变化，以及旧新版声明。
-- “关联路径”分别遍历两个版本的调用、组件使用、符号引用和文件导入，默认最多两跳、共 100 条路径；达到限制会提示截断。路径保留真实引用方向，每一步均可点击源码依据。
-- 删除或断开的关系使用旧版，新增关系使用新版，不拼接跨版本的调用链。宽屏默认在侧栏打开首个变化文件，手机通过“旧版源码”“新版源码”或路径依据进入。
-- “包含纯类型依赖”单独开启类型传播。文件级导入是保守关联，不表示导入者使用了变化的具体符号。
-- “相关测试”要求存在静态关联路径，按 `tests/`、`__tests__/`、`.test/.spec` 等路径识别测试文件；不运行测试，也不表示覆盖率或执行成功。
+- The change list shows additions, modifications, deletions, possible renames, and changes in analysis scope. Expand an entry to inspect changed line ranges, changes to signatures, exports, or implementations, and the old and new declarations.
+- Relationship paths trace calls, component use, symbol references, and file imports separately in each version. The defaults are two hops and 100 paths in total; the view indicates truncation. Each step preserves the original reference direction and links to source evidence.
+- Deleted or disconnected relationships use the old version; new relationships use the new version. CodeTrail never stitches a call chain across versions. Wide screens open the first changed file in the sidebar. On phones, open the old or new source or follow evidence from a path.
+- Enable type-only dependencies separately to trace their impact. A file-level import is a conservative association: it does not prove that the importer uses the specific symbol that changed.
+- Related tests must have a static relationship path. CodeTrail identifies test files by paths and names such as `tests/`, `__tests__/`, `.test`, and `.spec`. It does not run them or infer coverage or passing results.
 
-符号在已配对文件中按完整名称和种类唯一映射，行号或节点 ID 变化不会直接视为新增/删除。符号改名和歧义不强行合并。文件重命名提示来自暂存区 Git 相似度或唯一原文内容匹配；未暂存且内容变化的移动可能显示为删除和新增。仅换行编码变化不计为代码变化，保留源码和位置仍对应各自的原文。
+Within paired files, CodeTrail matches symbols only when the full name and kind identify them uniquely. A change in line number or node ID alone does not count as an addition or deletion. Renamed or ambiguous symbols are not forced into a match. File rename hints come from Git index similarity or a unique exact-content match. An unstaged move with edits may appear as a deletion and an addition. Line-ending-only changes do not count as code changes; stored source and positions still refer to each version's original text.
 
-结果使用独立 Worker 生成，可以取消并重试，取消时保留上一份结果。界面每 8 秒检查工作区与 HEAD；变化后保留旧结果和两侧源码，点击“重新比较”才更新。SQLite 按项目保存最近 3 份比较，包含两个版本的完整纳入源码，与普通分析快照分别保留。
+A separate worker generates comparisons. You can cancel and retry without losing the previous result. The workbench checks the working tree and HEAD every eight seconds. If either changes, the previous result and both versions of the source remain available until you compare again. SQLite retains the last three comparisons per project, including the full source in scope for both versions, separately from ordinary analysis snapshots.
 
-无 Git、Git 不可用或仓库尚无提交时，显示缺少基线的原因；仍能列出当前源码，但不生成完整历史影响。部分解析、忽略规则变化、大小限制和配置差异会在“分析边界与未解析项”中说明。潜在关联不能证明实际故障，也不能证明未列出的代码不受影响。
+If Git is unavailable, the directory is not a repository, or the repository has no commits, the workbench explains why there is no baseline. It can still list current source files, but cannot show full historical impact. The analysis limits and unresolved items view reports partial parsing, ignore-rule changes, size limits, and configuration differences. A potential relationship does not prove a failure, and an omitted path does not prove that code is unaffected.
 
-HEAD 通过只读对象命令读取，历史文件写入工具自己的临时目录进行解析。不会检出目标项目，也不执行 Git clean/smudge、textconv、外部 diff 或 fsmonitor 配置。重命名提示仅比较 HEAD 与暂存区对象；工作区实际内容始终由解析器读取。具体依据见 [第四阶段验证记录](docs/第四阶段验证记录.md)。
+CodeTrail reads HEAD using read-only Git object commands and writes historical files to its own temporary directory for parsing. It does not check out the target project or execute Git clean/smudge filters, textconv, external diffs, or fsmonitor configuration. Rename hints compare only HEAD and index objects; the analyzer always reads the actual working-tree contents. See the [phase four validation report](docs/第四阶段验证记录.md).
 
-## 导出 JSON
+## Export JSON
 
-直接运行编译后的 CLI，可获得纯 JSON 标准输出；摘要写入标准错误：
+Run the compiled CLI directly for JSON-only standard output. The summary goes to standard error:
 
 ```powershell
 node apps/local/dist/cli.js analyze fixtures/reference-lab
@@ -153,11 +144,11 @@ npm run analyze -- fixtures/reference-lab --out artifacts/reference-lab.json
 node apps/local/dist/cli.js --help
 ```
 
-参数支持 `--out <文件路径>`、`--max-files <正整数>`。默认分析最多 500 个源码文件，单文件最多 1 MiB；超过限制会返回部分结果和跳过原因。自定义单文件大小可通过分析器 API 的 `maxFileBytes` 设置。
+Options include `--out <file-path>` and `--max-files <positive-integer>`. By default, analysis accepts up to 500 source files of at most 1 MiB each. Exceeding a limit produces a partial result and reasons for skipped files. To change the per-file limit, set `maxFileBytes` in the analyzer API.
 
-CLI 成功输出结果时退出码为 0，即使结果状态为 `partial`；调用失败或参数错误为 1。自动化消费者应同时检查 `status`、`diagnostics` 和 `unresolved`。
+The CLI exits with code `0` when it produces a result, even if its status is `partial`. Invocation failures and invalid arguments return `1`. Automation should inspect `status`, `diagnostics`, and `unresolved` as well as the exit code.
 
-## 验证
+## Validation
 
 ```powershell
 npm run check
@@ -169,95 +160,99 @@ npm run release
 npm run verify:release
 ```
 
-`npm run check` 编译前后端、运行 Node 测试并验证人工标注样例。`npm run test:browser` 使用本机 Chrome，覆盖架构、阅读、AI/Git、布局降级与源码证据。Python 验收需本机有 Python 3.10+，可设置 `CODETRAIL_REQUIRE_PYTHON=1` 以禁止跳过相关用例。`npm run validate:monorepo` 用本项目验证跨包调用与源码证据。`npm run validate:reading` 对照两项目的默认与任务聚焦阅读，并检查旧新影响证据，需固定 TanStack 克隆及 `583354f` 的 Git 历史。
+`npm run check` builds the frontend and backend, runs the Node tests, and checks the manually annotated fixtures. `npm run test:browser` uses a locally installed Chrome to exercise architecture exploration, reading, AI and Git features, layout fallbacks, and source evidence. Python acceptance tests require Python 3.10 or later; set `CODETRAIL_REQUIRE_PYTHON=1` to prevent those tests from being skipped. `npm run validate:monorepo` checks cross-package calls and source evidence in CodeTrail itself. `npm run validate:reading` compares default and task-focused reading routes across two projects and checks old and new impact evidence. It requires the pinned TanStack clone with Git history for `583354f`.
 
-`npm run benchmark` 在新进程中重复测量三个样例、100/500 文件合成项目和工具自身，另测 Git 双图比较；不执行目标代码，不清空操作系统文件缓存。原始样本、硬件、输入快照和预算结论保存到 `artifacts/phase-five/performance.json`。既有基准（本次解析器变更前）中，本机 500 文件/12,977 行的三次首次解析约 1.97–2.09 秒，缓存搜索/两跳查询 p95 约 16 毫秒；完整 Git 比较约 19.6–25.2 秒，不能把这些数值当作新版或所有 500 文件项目的保证。0.4.0 自分析的时间成本见 [monorepo 验证记录](docs/monorepo解析验证记录.md)。
+`npm run benchmark` repeatedly measures three examples, synthetic 100- and 500-file projects, and CodeTrail itself in fresh processes. It also measures two-graph Git comparisons. It neither executes target code nor clears the operating system's file cache. Raw samples, hardware details, input snapshots, and performance budget results are saved to `artifacts/phase-five/performance.json`. In a **previous benchmark, before the parser changes**, three initial analyses of a 500-file, 12,977-line project took about 1.97–2.09 seconds on the test machine. Cached search and two-hop queries took about 16 ms at p95, and full Git comparisons took about 19.6–25.2 seconds. These are not guarantees for the current version or other projects of the same size. See the [monorepo validation report](docs/monorepo解析验证记录.md) for 0.4.0 self-analysis timings.
 
-`npm run release` 根据锁文件在独立 staging 中离线安装生产依赖、物化工作区链接，生成 UTF-8 ZIP 和逐文件 SHA-256 清单；本地 npm 缓存不全时使用 `npm run release -- --online`。`npm run verify:release` 将 ZIP 解压到工程之外的中文空格目录，不安装或构建，验证 CLI、Windows 启动器、Git 比较和真实浏览器源码流程。最新包路径与校验值在 `artifacts/releases/latest.json`。
+`npm run release` installs production dependencies offline from the lockfile in a separate staging directory, materializes workspace links, and produces a UTF-8 ZIP and a per-file SHA-256 manifest. If the local npm cache is incomplete, use `npm run release -- --online`. `npm run verify:release` extracts the ZIP outside the project into a path containing Chinese characters and spaces. Without installing or building anything, it verifies the CLI, the Windows launcher, Git comparisons, and source navigation in a real browser. The latest package path and checksum are in `artifacts/releases/latest.json`.
 
-AI 自动测试使用环回地址上的模拟 Responses 服务和虚拟密钥，不访问真实 OpenAI，即使运行环境已有模型凭证。当前未进行真实模型调用或解释语义质量评测。
+Automated AI tests use a mock Responses service on a loopback address and a dummy key. They do not contact OpenAI, even if real model credentials are present. No live model calls or evaluations of explanation quality have been performed.
 
-浏览器测试配置位于 `playwright.config.mjs`，可用 `CODETRAIL_BROWSER_CHANNEL` 切换已安装的浏览器渠道，例如 `msedge`。测试不会自动下载浏览器。
+Browser test configuration lives in `playwright.config.mjs`. Set `CODETRAIL_BROWSER_CHANNEL` to use another installed browser channel, such as `msedge`. The tests do not download a browser.
 
-验证产物保存在 `artifacts/`，默认不纳入版本控制：
+Validation artifacts are stored under `artifacts/` and are excluded from version control by default:
 
-- `phase-one-validation.json`：逐类关系的 TP、FP、FN、样例诊断与分析耗时。
-- `reference-lab.json`：正常项目的完整关系快照。
-- `monorepo/`：`npm run validate:monorepo` 的本项目跨包关系与源码证据自验；可带冻结源码和旧版快照参数进行同语料对照，见 [验证记录](docs/monorepo解析验证记录.md)。
-- `external-monorepo/`：固定 TanStack Store 提交的六类 MCP 工具、pnpm 元数据失效、受控改动与分版本源码核对；运行前准备专用克隆，见 [外部验收记录](docs/外部monorepo验收记录.md)。
-- `dependency-entries/`：依赖声明与未构建入口的同源码对照；显式准备命令、锁定方案和剩余边界见 [验证记录](docs/依赖与未构建入口验证记录.md)。MCP 不会自动安装目标依赖。
-- `degraded-lab.json`：语法错误、缺失模块及被排除文件的降级快照。
-- `phase-two/`：桌面、平板、手机工作台截图；浏览器失败诊断另存 `browser-test-results/`。
-- `phase-three/`：推荐、顺序、清单、AI 结果/回退及三种宽度的截图；`design-check/report.json` 为九个页面状态的设计检查。
-- `phase-four/`：Git 变化清单、路径、类型传播及旧版源码截图；设计检查位于 `design-check/`。Git 测试只在工具创建的临时仓库中初始化和提交样例。
-- `phase-five/`：代表项目验收、性能重复样本、100 节点交互及独立安装包冒烟报告与截图。`releases/` 保存本地候选包，均默认不纳入版本控制。
+- `phase-one-validation.json`: True positives, false positives, and false negatives by relationship type, plus fixture diagnostics and analysis timings.
+- `reference-lab.json`: Complete relationship snapshot for the normal project fixture.
+- `monorepo/`: Cross-package relationships and source evidence from `npm run validate:monorepo` on CodeTrail itself. Frozen source and a previous snapshot can be supplied to compare results on identical inputs. See the [validation report](docs/monorepo解析验证记录.md).
+- `external-monorepo/`: Checks of all six MCP tools, pnpm metadata invalidation, controlled changes, and version-specific source evidence on a pinned TanStack Store commit. Prepare a dedicated clone first; see the [external acceptance report](docs/外部monorepo验收记录.md).
+- `dependency-entries/`: Same-source comparisons for dependency declarations and unbuilt entry points. See the [validation report](docs/依赖与未构建入口验证记录.md) for preparation commands, version pinning, and remaining limits. MCP does not install target dependencies automatically.
+- `degraded-lab.json`: Snapshot showing how analysis handles syntax errors, missing modules, and excluded files.
+- `phase-two/`: Desktop, tablet, and phone screenshots. Browser failure diagnostics are stored separately under `browser-test-results/`.
+- `phase-three/`: Screenshots of recommendations, reading order, checklists, and AI results and fallbacks at three widths. `design-check/report.json` records design checks for nine page states.
+- `phase-four/`: Screenshots of Git changes, paths, type propagation, and historical source. Design checks are in `design-check/`. Git tests initialize and commit examples only in temporary repositories created by the tool.
+- `phase-five/`: Acceptance results for representative projects, repeated performance samples, 100-node interactions, and standalone package smoke-test reports and screenshots. Local candidate packages are stored in `releases/` and are also excluded from version control by default.
 
-固定样例与标注位于 `fixtures/`。其中 `IMPORTS`、`CALLS`、`RENDERS`、`REGISTERS_CALLBACK` 按样例的完整出现位置清单核对，`REFERENCES` 只核对 8 个明确标注的引用位置。指标表示这批样例与标注的一致性，不能当作真实项目的总体准确率。回调候选匹配也不表示回调已经执行。
+Fixed fixtures and annotations are in `fixtures/`. `IMPORTS`, `CALLS`, `RENDERS`, and `REGISTERS_CALLBACK` are checked against every annotated occurrence in the fixtures. `REFERENCES` is checked only at eight explicitly annotated sites. These metrics measure agreement with this fixture set, not overall accuracy on real projects. A matched callback candidate does not mean the callback executed.
 
-## 工程组织
+## Repository layout
 
 ```text
 apps/
-  local/src/cli.ts          本地工作台启动与 JSON 导出命令
-  local/src/server.ts       Fastify API、会话校验与静态资源
-  local/src/analysis-*      Worker 与分析任务调度
-  local/src/store.ts        SQLite 快照、源码保存与版本保留
-  local/src/ai.ts           Responses 协议、引用校验、缓存与取消
-  local/src/explanation-context.ts  有预算且可预览的证据上下文
-  local/src/git.ts          只读 Git 元数据、对象读取与受限历史目录
-  local/src/comparison-*   比较 Worker、任务、取消与过期检测
-  web/src/                 React 工作台、React Flow 图谱与源码侧栏
+  local/src/cli.ts                  Workbench launch and JSON export commands
+  local/src/server.ts               Fastify API, session validation, and static assets
+  local/src/analysis-*              Analysis workers and scheduling
+  local/src/store.ts                SQLite snapshots, source storage, and retention
+  local/src/ai.ts                   Responses API, citation checks, caching, and cancellation
+  local/src/explanation-context.ts  Size-limited evidence context with a preview
+  local/src/git.ts                  Read-only Git metadata, object access, and scoped history files
+  local/src/comparison-*            Comparison workers, jobs, cancellation, and staleness checks
+  web/src/                          React workbench, React Flow graph, and source sidebar
 packages/
-  shared/src/index.ts      快照、文件、符号、关系、证据契约及完整性检查
-  analyzer/src/index.ts    Compiler API 分析适配器与关系提取
-  analyzer/src/compiler.ts 有边界的配置、声明和编译上下文读取
-  analyzer/src/scan.ts     文件扫描、忽略规则、大小限制与哈希
-  graph/src/index.ts       带路径证据的反向依赖遍历
-  graph/src/explorer.ts    模块聚合、搜索、局部图及详情投影
-  graph/src/reading.ts     可解释的结构推荐与受限阅读路径
-  graph/src/comparison.ts  改动范围、旧新符号映射与分版本影响路径
-fixtures/                  正常与降级样例、人工标注
-examples/                  TSX、TS 模块、Git 别名三个代表样例
-tests/                     分析器、图查询、CLI、API 和 SQLite 验证
-tests/browser/             真实浏览器交互与响应式回归
-scripts/                   标注比对与验证报告生成
-docs/                      MVP 方案与阶段记录
+  shared/src/index.ts               Snapshot, file, symbol, relationship, and evidence contracts and integrity checks
+  analyzer/src/index.ts             Compiler API adapter and relationship extraction
+  analyzer/src/compiler.ts          Scoped reads of configuration, declarations, and compiler context
+  analyzer/src/scan.ts              File scanning, ignore rules, size limits, and hashing
+  graph/src/index.ts                Reverse dependency traversal with path evidence
+  graph/src/explorer.ts             Module aggregation, search, local graphs, and detail views
+  graph/src/reading.ts              Recommendations with reasons and bounded reading paths
+  graph/src/comparison.ts           Change scope, symbol matching, and version-specific impact paths
+fixtures/                           Normal and degraded cases with manual annotations
+examples/                           Representative examples, including TSX, TS modules, and Git aliases
+tests/                              Analyzer, graph query, CLI, API, and SQLite checks
+tests/browser/                      Browser interactions and responsive layout regression tests
+scripts/                            Annotation comparisons and validation report generation
+docs/                               MVP design and phase reports
 ```
 
-## 当前解析能力
+## What the analyzer resolves
 
-- 识别常规函数、箭头函数、方法、类、接口、类型、变量与参数，保留作用域和编译器生成的签名预览。
-- 使用 TypeScript 符号身份解析导入别名、TS `paths`、转导出、同名与嵌套作用域、重载实现、常规方法和类箭头函数字段。
-- 分开记录 `CONTAINS`、`IMPORTS`、`CALLS`、`REFERENCES`、`RENDERS` 和规则候选 `REGISTERS_CALLBACK`。
-- 区分纯类型、值和混合导入，以及类型引用与值引用。类的 `extends` 作为值引用，`implements` 作为类型引用；这不是打包后的执行语义分析。
-- 回调参数、`any`、联合类型歧义和无法解析的目标保留在 `unresolved`，并提供原因与可用候选。
-- 每条关系包含文件哈希、代码片段、行列及偏移证据。行列从 1 开始，偏移和列使用 UTF-16，范围终点不包含在片段内。
-- 输入内容决定快照标识；源码、读取的项目配置和依赖声明变化都会影响快照。分析结束前重新扫描文件清单并核对输入，检测到变化时标记 `stale`。
+- It recognizes functions, arrow functions, methods, classes, interfaces, types, variables, and parameters, preserving scopes and compiler-generated signature previews.
+- It uses TypeScript symbol identity to resolve import aliases, TS `paths`, re-exports, same-name and nested scopes, overload implementations, ordinary methods, and arrow-function fields on classes.
+- It records `CONTAINS`, `IMPORTS`, `CALLS`, `REFERENCES`, `RENDERS`, and rule-based `REGISTERS_CALLBACK` candidates separately.
+- It distinguishes type-only, value, and mixed imports, as well as type and value references. A class's `extends` clause is a value reference; `implements` is a type reference. This is not an analysis of runtime behavior after bundling.
+- Callback parameters, `any`, ambiguous unions, and targets that cannot be resolved remain in `unresolved`, with reasons and available candidates.
+- Every relationship includes evidence: a file hash, a source excerpt, line and column numbers, and offsets. Lines and columns are one-based. Offsets and columns use UTF-16 units, and the end of a range is exclusive.
+- Snapshot IDs depend on input content, including source, project configurations read during analysis, and dependency declarations. Before analysis finishes, CodeTrail rescans the file list and checks the inputs. It marks the result `stale` if they changed.
 
-第三方声明只用于类型解析，不作为项目源码节点。外部引用仍记录为 `external`，因此 `complete` 表示本次分析过程没有错误或警告，不能理解为“没有未解析关系”或“调用图完整”。
+Third-party declarations aid type resolution but do not become project source nodes. External references are recorded as `external`. A `complete` status means the analysis produced no errors or warnings; it does **not** mean that every relationship was resolved or the call graph is complete.
 
-## 分析边界
+## Analysis boundaries
 
-- 只扫描选定目录中有效 UTF-8 的 `.ts`、`.tsx`、`.js`、`.jsx`，保留 BOM；非法编码明确跳过。tsconfig 或 jsconfig 提供编译选项；其 `files/include/exclude` 不扩大或缩小原型扫描范围。使用 `.codetrailignore` 指定实际范围。
-- 读取选定根目录及其子目录内的 `.gitignore`，另合并根目录 `.codetrailignore`。不继承选定目录之外的忽略配置。
-- 强制排除依赖、构建目录和密钥环境文件；源码目录链接不参与扫描。允许读取所选根目录内的依赖声明，包括链接目标仍在根目录内的依赖；工具自身 TypeScript 标准库也可用于类型分析。
-- 所选根目录之外的配置继承和依赖声明不读取，缺失内容会返回诊断。分析子项目时，不会隐式扩大到父目录或整个仓库。
-- 在根目录内最多读取 64 个项目配置，各项目使用自己的编译选项，兼容的上下文复用。工作区包的 exports/子路径由 TypeScript 解析，唯一的 rootDir/outDir/declarationDir 输出映射可回到已扫描源码；不安装依赖、不执行构建。跨程序符号按源码位置合并，不按同名猜测。边界与自验见 [monorepo 验证记录](docs/monorepo解析验证记录.md)。
-- 同目录多配置需要能按文件归属唯一选择；重名工作区包、输出路径冲突、跨根引用会保留诊断。普通静态调用不代表运行时必然执行，虚方法解析也不能替代运行时分发分析。
-- 只读识别根 `pnpm-workspace.yaml` 的包选择，配置参与快照失效和 Git 基线；不执行其构建或安装设置。真实 TanStack Store 的六类工具与改动分析见 [外部验收记录](docs/外部monorepo验收记录.md)。
-- 无需构建即可读取受限 tsdown 字面量入口配置及显式 svelte-package 输入/输出命令，沿包 exports 回到已有源码；插件、动态配置、输出冲突和被排除源码不会被猜测补齐。依赖声明需显式准备，解析器不下载或执行目标依赖。
-- CommonJS、动态 import 的模块关系、复杂解构绑定、构造器的独立调用节点、ECMAScript 私有方法和完整数据流不在本阶段支持范围。
-- 匿名回调有独立的词法所有者；只把回调作为参数传入时，记录规则候选，不创建外层函数到回调的直接调用边。
-- `traceDependents` 保留为单快照反向遍历；Git 比较由 `compareSnapshots` 及独立的分版本遍历完成。所有结果均表示静态潜在关联。
+- TS/JS scanning accepts valid UTF-8 `.ts`, `.tsx`, `.js`, and `.jsx` files under the selected directory. Byte order marks are preserved; invalid encodings are explicitly skipped. A `tsconfig` or `jsconfig` supplies compiler options, but its `files`, `include`, and `exclude` settings do not change the scanner's scope. Use `.codetrailignore` to control that scope. For Python, see the [Python guide](docs/Python使用说明.md).
+- CodeTrail reads `.gitignore` files in the selected root and its subdirectories, plus `.codetrailignore` at the root. It does not inherit ignore rules from outside that root.
+- The scanner always excludes dependencies, build directories, and environment files that may contain secrets. It does not follow source directory links. Type analysis may read dependency declarations inside the selected root, including linked dependencies whose targets remain inside it, and may use CodeTrail's own TypeScript standard library.
+- CodeTrail does not read inherited configurations or dependency declarations outside the selected root. Missing inputs produce diagnostics. Analyzing a subproject never implicitly expands the scope to its parent or the whole repository.
+- CodeTrail reads at most 64 project configurations within the root. Each project uses its own compiler options; compatible contexts are reused. TypeScript resolves workspace package exports and subpaths. A unique `rootDir`, `outDir`, or `declarationDir` output mapping can lead back to scanned source. CodeTrail does not install dependencies or run builds. Symbols across compiler programs are merged by source location, not guessed from matching names. See the [monorepo validation report](docs/monorepo解析验证记录.md).
+- When several configurations share a directory, file ownership must identify one unambiguously. Duplicate workspace package names, conflicting output paths, and cross-root references produce diagnostics. A static call does not prove runtime execution, and virtual method resolution is not a substitute for runtime dispatch analysis.
+- CodeTrail reads package selection from the root `pnpm-workspace.yaml`. Changes to it can invalidate snapshots, and it is part of the Git baseline. Its build and install settings are not executed. See the [external acceptance report](docs/外部monorepo验收记录.md) for all six tools and change analysis on TanStack Store.
+- Without building, CodeTrail can read a limited set of literal `tsdown` entry settings and explicit `svelte-package` input/output commands, following package exports back to existing source. It does not guess results for plugins, dynamic configurations, output conflicts, or excluded source. Dependency declarations must be prepared explicitly; the analyzer does not download or execute target dependencies.
+- CommonJS and dynamic `import` module relationships, complex destructuring bindings, standalone call nodes for constructors, ECMAScript private methods, and full data-flow analysis are outside the current scope.
+- Anonymous callbacks have their own lexical owners. Passing a callback as an argument records a rule-based candidate, not a direct call edge from the enclosing function to the callback.
+- `traceDependents` traverses reverse dependencies within one snapshot. Git comparisons use `compareSnapshots` and traverse each version separately. All results describe potential static relationships.
 
-## 数据与代码处理
+## Data and source handling
 
-静态分析只读取目标项目，不安装其依赖，不运行其代码、配置或插件，不调用 AI 或外部网络服务。`analyze` 只在指定 `--out` 后写入该输出位置；`open` 在工具缓存目录保存图谱、完整源码、阅读进度及按需生成的解释。只有在解释页面启用并明确发起 AI 请求后，所预览的上下文才会发送至配置的服务地址，请求设置 `store: false`。浏览器字体和布局资源均随构建产物提供。输出与缓存应按本地源码同样的方式保存和分享。
+Static analysis reads the target project without installing its dependencies, running its code, configurations, or plugins, or calling AI or external network services. `analyze` writes an output file only when `--out` is specified. `open` stores graphs, full source, reading progress, and on-demand explanations in CodeTrail's cache. Only enabling AI **and explicitly sending a request** from the explanation view sends the previewed context to the configured endpoint. The request sets `store: false`. Browser fonts and layout assets ship with the build. Store and share exports and caches with the same care as the original source.
 
-依赖固定为 TypeScript 5.9.3、ignore 7.0.5、Node 类型 24.10.0，并保留 npm 锁文件。Compiler API 被封装在 `AnalyzerAdapter` 后，升级时先执行样例与边界验证。[TypeScript Compiler API 官方说明](https://github.com/microsoft/TypeScript/wiki/Using-the-Compiler-API)。
+Dependencies are pinned, including TypeScript 5.9.3, `ignore` 7.0.5, and Node type definitions 24.10.0. The npm lockfile is checked in. The Compiler API is wrapped by `AnalyzerAdapter`; run the fixture and boundary checks before upgrading. See the [TypeScript Compiler API guide](https://github.com/microsoft/TypeScript/wiki/Using-the-Compiler-API).
 
-工作台使用 Fastify、React、React Flow 和 ELK，版本固定在 package.json 与锁文件中。Node 自带 SQLite 用于本地持久化，无需安装数据库服务。
+The workbench uses Fastify, React, React Flow, and ELK, with versions pinned in `package.json` and the lockfile. Local persistence uses Node's built-in SQLite support; no database service is required.
 
-项目需求见 [MVP 需求与技术方案](docs/MVP需求与技术方案.md)，阶段结果见 [第一阶段](docs/第一阶段验证记录.md)、[第二阶段](docs/第二阶段验证记录.md)、[第三阶段](docs/第三阶段验证记录.md)、[第四阶段](docs/第四阶段验证记录.md)、[第五阶段](docs/第五阶段验证记录.md)，界面约定见 [设计说明](DESIGN.md)。
+## Project documentation and user trials
 
-小范围试用从[组织方案](docs/用户试用方案.md)开始，参与者使用[三个任务卡](docs/试用任务卡.md)与[反馈模板](docs/用户试用反馈模板.md)，主持人使用[验收与评分标准](docs/试用验收标准.md)。`npm run validate:trial` 通过实际 MCP 预跑 CodeTrail 与固定 TanStack Store 的理解、定位和改动影响流程（需先准备外部克隆及声明环境，见[外部项目验收](docs/外部monorepo验收记录.md)）；可加 `-- --project self` 或 `-- --project tanstack`。结果见[预跑记录](docs/试用预跑记录.md)。这是无模型、无真人的工程检查，当前尚无用户反馈或真实模型评分。
+The linked project documents are in Chinese. See the [MVP requirements and technical design](docs/MVP需求与技术方案.md), [UI design notes](DESIGN.md), and validation reports for [phase one](docs/第一阶段验证记录.md), [phase two](docs/第二阶段验证记录.md), [phase three](docs/第三阶段验证记录.md), [phase four](docs/第四阶段验证记录.md), and [phase five](docs/第五阶段验证记录.md).
+
+For a small user trial, start with the [trial plan](docs/用户试用方案.md). Participants use the [three task cards](docs/试用任务卡.md) and [feedback template](docs/用户试用反馈模板.md); facilitators use the [acceptance criteria and scoring guide](docs/试用验收标准.md).
+
+`npm run validate:trial` exercises the MCP workflows for project understanding, source navigation, and change impact on CodeTrail and a pinned TanStack Store checkout. Prepare the external clone and declaration environment first as described in the [external acceptance guide](docs/外部monorepo验收记录.md). Add `-- --project self` or `-- --project tanstack` to select one project. The [dry-run report](docs/试用预跑记录.md) records an engineering check with no model or human participants. User feedback and live-model scores are not yet available.
