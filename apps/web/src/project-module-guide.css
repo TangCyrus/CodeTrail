@@ -1,0 +1,37 @@
+.project-module-guide {
+  container-type: inline-size;
+  flex: none;
+  min-width: 0;
+  margin: 0 var(--pad) 8px;
+  padding: 4px 10px 8px;
+  border-radius: var(--radius);
+  background: var(--raised);
+}
+.project-guide-heading { display: flex; align-items: center; min-width: 0; gap: 8px; }
+.project-guide-heading h2 { flex: none; font-size: 14px; font-weight: 600; }
+.project-guide-heading .graph-start-node { min-width: 0; }
+.project-guide-heading .graph-guide-link { margin-left: auto; flex: none; }
+.project-guide-notice { margin: 3px 0; font-size: 12px; color: var(--muted); }
+.project-guide-modules { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); list-style: none; margin: 0; padding: 0; gap: 0 16px; max-height: min(24dvh, 160px); overflow-y: auto; }
+.project-guide-modules > li { min-width: 0; border-top: 1px solid var(--border); padding-top: 3px; }
+.project-guide-module, .project-guide-source { display: flex; align-items: center; gap: 5px; max-width: 100%; min-height: 26px; text-align: left; }
+.project-guide-module { color: var(--text); font-size: 13px; }
+.project-guide-source { color: var(--accent); font-size: 12px; }
+.project-guide-module strong, .project-guide-source span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.project-guide-reasons { display: flex; flex-wrap: wrap; column-gap: 8px; font-size: 12px; color: var(--muted); }
+.project-guide-reasons button { min-height: 24px; text-align: left; text-decoration: underline dotted var(--control); text-underline-offset: 3px; }
+.project-guide-reasons button:hover, .project-guide-module:hover, .project-guide-source:hover { color: var(--accent); text-decoration: underline; text-underline-offset: 3px; }
+.project-module-guide .inline-error { margin: 3px 0 0; }
+@container (max-width: 620px) {
+  .project-guide-modules { grid-auto-flow: row; grid-template-columns: minmax(0, 1fr); max-height: min(31dvh, 235px); }
+  .project-guide-modules > li { display: grid; grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr); align-items: center; gap: 0 8px; }
+  .project-guide-module { grid-column: 1; grid-row: 1; }
+  .project-guide-source { grid-column: 2; grid-row: 1; }
+  .project-guide-reasons { grid-column: 1 / -1; }
+}
+@media (max-width: 640px) {
+  .project-guide-heading { gap: 4px; }
+  .project-guide-heading .graph-start-node > span { display: flex; gap: 5px; }
+  .project-guide-module, .project-guide-source { min-height: 36px; }
+  .project-guide-reasons button { min-height: 28px; }
+}

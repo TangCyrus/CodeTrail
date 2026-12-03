@@ -89,3 +89,30 @@ export interface SessionInfo {
   job: AnalysisJob | null;
 }
 export interface EvidenceDetail { id: string; fileId: string; filePath: string; range: SourceRange; excerpt: string; fileHash: string }
+
+export interface ModuleAnalysisLink {
+  moduleId: string;
+  path: string;
+  sites: number;
+  fileId: string;
+  evidenceId: string;
+}
+
+export interface ModuleAnalysis {
+  snapshotId: string;
+  moduleId: string;
+  responsibility?: {
+    text: string;
+    basis: "source" | "structure";
+    evidence: { fileId: string; path: string; line: number; evidenceId?: string }[];
+  };
+  kind: "source" | "tests" | "examples";
+  exportedCallables: number;
+  entryCandidate: boolean;
+  sources: { fileId: string; path: string; symbol?: string; line?: number; evidenceId?: string }[];
+  internalRelation: { from: string; to: string; kind: "CALLS" | "RENDERS"; fileId: string; evidenceId: string } | null;
+  usedBy: ModuleAnalysisLink[];
+  dependsOn: ModuleAnalysisLink[];
+  incomingModuleCount: number;
+  outgoingModuleCount: number;
+}

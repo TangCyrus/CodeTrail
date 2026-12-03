@@ -1,8 +1,9 @@
 import type { AnalysisSnapshot, RelationRecord } from "@codetrail/shared";
 export { ProjectExplorer } from "./explorer.js";
-export { buildBeginnerGuide } from "./beginner-guide.js";
+export { buildCallPathStep } from "./call-path.js";
+export { buildBeginnerGuide, buildProblemTriage, buildModuleAnalysis } from "./beginner-guide.js";
 export type { GraphOptions } from "./explorer.js";
-export { recommendReading, READING_ALGORITHM_VERSION } from "./reading.js";
+export { recommendReading, searchReadingCandidates, READING_ALGORITHM_VERSION } from "./reading.js";
 export { compareSnapshots, calculateComparisonImpact, comparisonSymbols, changedLines, isTestPath } from "./comparison.js";
 export type { ComparisonInputs } from "./comparison.js";
 
@@ -40,3 +41,7 @@ export function traceDependents(snapshot: AnalysisSnapshot, focus: string, optio
   const truncated = queue.some((node) => (incoming.get(node.nodeId) ?? []).some((edge) => !visited.has(edge.from)));
   return { focus, paths, truncated, maxDepth, maxNodes };
 }
+export { projectStructure } from "./structure.js";
+export { connectionPath } from "./connection-path.js";
+export { moduleTransfers } from "./module-transfers.js";
+export { triageMessages } from "./investigation.js";

@@ -7,11 +7,16 @@ import Fastify from "fastify";
 import fastifyStatic from "@fastify/static";
 import type { AnalysisJob, EvidenceDetail, SessionInfo, SourceWindow } from "@codetrail/shared";
 import { AnalysisManager } from "./analysis-manager.js";
-import { recommendReading } from "@codetrail/graph";
+import { buildProblemTriage, buildCallPathStep, buildModuleAnalysis, recommendReading, searchReadingCandidates } from "@codetrail/graph";
+import { TRIAGE_SYMPTOM_LIMIT, type TriageReport } from "@codetrail/shared";
 import type { ExplanationAction, ReadingAudience } from "@codetrail/shared";
 import { ExplanationService, type OpenAIConfiguration } from "./ai.js";
 import { buildExplanationPreview } from "./explanation-context.js";
 import { ComparisonManager } from "./comparison-manager.js";
+import { projectGuide } from "./project-guide.js";
+import { moduleTransfers, projectStructure } from "@codetrail/graph";
+import { fileDataFlow, traceValueOrigin } from "@codetrail/analyzer";
+import { connectionPath, triageMessages } from "@codetrail/graph";
 import { inspectGit, publicBaseline } from "./git.js";
 import type { ComparisonSide, ComparisonSourceWindow, SourceRange } from "@codetrail/shared";
 
@@ -142,6 +147,76 @@ export async function createLocalServer(options: LocalServerOptions) {
     const model = explorer(request.params.id);
     return recommendReading(model.snapshot, model);
   });
+  app.get<{ Params: { id: string }; Querystring: { q: string } }>("/api/snapshots/:id/reading/focus", {
+    schema: { params: paramsSchema, querystring: { type: "object", additionalProperties: false, required: ["q"],
+      properties: { q: { type: "string", minLength: 1, maxLength: 200 } } } },
+  }, async request => searchReadingCandidates(explorer(request.params.id), request.query.q));
+  app.post<{ Params: { id: string }; Body: { focusNodeIds: string[] } }>("/api/snapshots/:id/reading/focus", {
+    schema: { params: paramsSchema, body: { type: "object", additionalProperties: false, required: ["focusNodeIds"],
+      properties: { focusNodeIds: { type: "array", minItems: 1, maxItems: 3, uniqueItems: true,
+        items: { type: "string", minLength: 1, maxLength: 512 } } } } },
+  }, async request => {
+    const model = explorer(request.params.id);
+    try { return recommendReading(model.snapshot, model, { focusNodeIds: request.body.focusNodeIds }); }
+    catch (error) { if (error instanceof RangeError) throw new HttpError(400, error.message); throw error; }
+  });
+  app.get<{ Params: { id: string }; Querystring: { from:string; to:string; references?:boolean } }>("/api/snapshots/:id/connection", {
+    schema:{querystring:{type:"object",additionalProperties:false,required:["from","to"],properties:{
+      from:{type:"string",minLength:1,maxLength:512},to:{type:"string",minLength:1,maxLength:512},references:{type:"boolean"},
+    }}},
+  }, async request=>{
+    const {from,to,references}=request.query;
+    const result=connectionPath(explorer(request.params.id),from,to,references);
+    if(!result)throw new HttpError(404,"请从当前快照选择两个文件或符号。");
+    return result;
+  });
+  app.get<{ Params:{id:string;fileId:string}; Querystring:{line:number;target:string} }>("/api/snapshots/:id/value-origin/:fileId",{
+    schema:{querystring:{type:"object",additionalProperties:false,required:["line","target"],properties:{
+      line:{type:"integer",minimum:1,maximum:1000000},target:{type:"string",minLength:1,maxLength:512},
+    }}},
+  },async request=>{
+    const model=explorer(request.params.id),file=model.snapshot.files.find(f=>f.id===request.params.fileId);
+    if(!file||request.query.line>file.lineCount)throw new HttpError(404,"文件位置不在当前快照中。");
+    return traceValueOrigin(model.snapshot,file,request.query.line,request.query.target,id=>manager.store.source(model.snapshot.id,id));
+  });
+  app.get<{ Params: { id: string }; Querystring: { includeTypes?: boolean } }>("/api/snapshots/:id/structure", {
+    schema: { params: paramsSchema, querystring: { type: "object", additionalProperties: false, properties: { includeTypes: { type: "boolean" } } } },
+  }, async request => projectStructure(explorer(request.params.id), request.query.includeTypes === true));
+  app.get<{ Params: { id: string } }>("/api/snapshots/:id/data-flow", { schema: { params: paramsSchema } }, async request =>
+    moduleTransfers(explorer(request.params.id), fileId => manager.store.source(request.params.id, fileId)));
+  app.get<{ Params: { id: string; fileId: string }; Querystring: { offset?: number } }>("/api/snapshots/:id/data-flow/:fileId", {
+    schema: { querystring: { type: "object", additionalProperties: false, properties: { offset: { type: "integer", minimum: 0, maximum: 1000000 } } } },
+  }, async request => {
+    const { snapshot } = explorer(request.params.id);
+    const file = snapshot.files.find(item => item.id === request.params.fileId);
+    if (!file) throw new HttpError(404, "当前快照未收录该文件。");
+    const source = manager.store.source(snapshot.id, file.id);
+    if (source === null) throw new HttpError(404, "此文件的快照源码不可用。");
+    return fileDataFlow(snapshot, file, source, request.query.offset ?? 0);
+  });
+  app.get<{ Params: { id: string }; Querystring: { triage?: boolean } }>("/api/snapshots/:id/project-guide", {
+    schema: { params: paramsSchema, querystring: { type: "object", properties: { triage: { type: "boolean" } } } },
+  }, async request => {
+    const model = explorer(request.params.id);
+    const guide = projectGuide(model);
+    if (request.query.triage) guide.triageMessages = triageMessages(model, id => manager.store.source(model.snapshot.id,id));
+    return guide;
+  });
+  app.post<{ Params: { id: string }; Body: { symptom: string } }>("/api/snapshots/:id/triage", {
+    bodyLimit: TRIAGE_SYMPTOM_LIMIT * 6 + 256,
+    schema: { params: paramsSchema, body: { type: "object", additionalProperties: false, required: ["symptom"],
+      properties: { symptom: { type: "string", minLength: 1, maxLength: TRIAGE_SYMPTOM_LIMIT } } } },
+  }, async (request): Promise<TriageReport> => {
+    const symptom = request.body.symptom.trim();
+    if (!symptom || symptom.length > TRIAGE_SYMPTOM_LIMIT) throw new HttpError(400, `请输入 1 至 ${TRIAGE_SYMPTOM_LIMIT} 个字符的报错或符号。`);
+    const model = explorer(request.params.id);
+    const triage = buildProblemTriage(model, symptom, id => manager.store.source(model.snapshot.id,id));
+    const locations = triage.leads.locations.map(location => {
+      const node = model.nodes.get(location.nodeId ?? location.fileId);
+      return { ...location, ...(node ? { node } : {}) };
+    });
+    return { snapshotId: model.snapshot.id, ...triage, leads: { ...triage.leads, locations } };
+  });
   app.get<{ Params: { id: string } }>("/api/snapshots/:id/reading-list", { schema: { params: paramsSchema } }, async (request) => manager.store.readingList(explorer(request.params.id)));
   app.post<{ Params: { id: string }; Body: { nodeId: string } }>("/api/snapshots/:id/reading-list", {
     schema: { params: paramsSchema, body: { type: "object", additionalProperties: false, required: ["nodeId"], properties: { nodeId: { type: "string", minLength: 1, maxLength: 512 } } } },
@@ -229,6 +304,12 @@ export async function createLocalServer(options: LocalServerOptions) {
     send(initial);
   });
   app.get<{ Params: { id: string } }>("/api/snapshots/:id/overview", { schema: { params: paramsSchema } }, async (request) => explorer(request.params.id).overview(manager.stale(request.params.id)));
+  app.get<{ Params: { id: string; moduleId: string } }>("/api/snapshots/:id/modules/:moduleId/analysis", async (request) => {
+    const { id, moduleId } = request.params;
+    const analysis = buildModuleAnalysis(explorer(id), moduleId, fileId => manager.store.source(id, fileId));
+    if (!analysis) throw new HttpError(404, "该模块不在这份快照中。");
+    return analysis;
+  });
   app.get<{ Params: { id: string } }>("/api/snapshots/:id/status", { schema: { params: paramsSchema } }, async (request) => { explorer(request.params.id); return { stale: manager.stale(request.params.id) }; });
   app.get<{ Params: { id: string }; Querystring: { q?: string; limit?: number } }>("/api/snapshots/:id/search", {
     schema: { params: paramsSchema, querystring: { type: "object", additionalProperties: false, properties: { q: { type: "string", maxLength: 200 }, limit: { type: "integer", minimum: 1, maximum: 100 } } } },
@@ -240,6 +321,15 @@ export async function createLocalServer(options: LocalServerOptions) {
   }, async (request) => {
     try { return explorer(request.params.id).graph(request.query); }
     catch (error) { if (error instanceof HttpError) throw error; throw new HttpError(404, "图谱位置不存在，请返回概览。"); }
+  });
+  app.get<{ Params: { id: string }; Querystring: { focus: string; offset?: number } }>("/api/snapshots/:id/call-path", {
+    schema: { params: paramsSchema, querystring: { type: "object", required: ["focus"], additionalProperties: false,
+      properties: { focus: { type: "string", minLength: 1, maxLength: 512 },
+        offset: { type: "integer", minimum: 0, maximum: Number.MAX_SAFE_INTEGER } } } },
+  }, async (request) => {
+    const step = buildCallPathStep(explorer(request.params.id), request.query.focus, request.query.offset);
+    if (!step) throw new HttpError(404, "请在当前快照中选择一个已索引的符号。");
+    return step;
   });
   app.get<{ Params: { id: string; nodeId: string } }>("/api/snapshots/:id/nodes/:nodeId", async (request) => {
     const model = explorer(request.params.id);

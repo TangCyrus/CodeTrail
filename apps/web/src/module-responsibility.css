@@ -1,0 +1,74 @@
+.module-responsibility {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  align-items: baseline;
+  gap: 8px;
+  margin: 2px 0 5px;
+}
+
+.module-responsibility h3 {
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.module-responsibility p {
+  max-width: 80ch;
+  color: var(--text);
+  font-size: 13px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+
+.module-responsibility-basis {
+  margin-right: 6px;
+  color: var(--muted);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.module-responsibility-evidence {
+  display: flex;
+  gap: 0 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  overflow-x: auto;
+}
+
+.module-responsibility-evidence li {
+  min-width: 0;
+  max-width: 100%;
+  flex: none;
+}
+
+.module-responsibility-evidence button {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+  min-height: 28px;
+  padding: 0 3px;
+  color: var(--accent);
+  font-size: 12px;
+}
+
+.module-responsibility-evidence button > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.module-responsibility-evidence button:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.module-responsibility-evidence button:focus-visible {
+  outline-offset: -2px;
+}
+
+@media (max-width: 640px) {
+  .module-responsibility { gap: 6px; }
+  .module-responsibility-evidence button { min-height: 36px; }
+}

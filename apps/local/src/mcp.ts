@@ -6,7 +6,9 @@ import { setTimeout as delay } from "node:timers/promises";
 import { McpServer, type CallToolResult, type ServerContext, type ToolCallback } from "@modelcontextprotocol/server";
 import { serveStdio, StdioServerTransport } from "@modelcontextprotocol/server/stdio";
 import { z } from "zod";
-import { buildBeginnerGuide, recommendReading, ProjectExplorer } from "@codetrail/graph";
+import { buildBeginnerGuide, moduleTransfers, projectStructure, recommendReading, ProjectExplorer } from "@codetrail/graph";
+import { fileDataFlow, traceValueOrigin } from "@codetrail/analyzer";
+import { connectionPath } from "@codetrail/graph";
 import type { AnalysisSnapshot, ExplorerNode } from "@codetrail/shared";
 import { summarizeResolution } from "@codetrail/shared";
 import { AnalysisManager } from "./analysis-manager.js";
@@ -127,19 +129,52 @@ export async function createMcpRuntime(options: McpOptions) {
     const server = new McpServer({ name: "codetrail", version: MCP_VERSION }, { instructions });
     server.registerResource("usage", "codetrail://guide", { mimeType: "text/plain", description: "Project scope, snapshot identity and source evidence usage" },
       async (uri) => ({ contents: [{ uri: uri.href, mimeType: "text/plain", text: instructions }] }));
-    register(server, "project_overview", "Start here. Inspect the host workspace or fixed project's TS/JS or Python architecture and get a snapshotId. Set beginner={} for paged module cards, source-backed reading and core-module clues, and troubleshooting. Put the user's error or stack in beginner.symptom to locate reported frames or exact symbol names. Use snapshotId with beginner.moduleOffset to pin additional pages. Analysis diagnostics and runtime leads are separate. Verify project.rootDir. Set refresh=true after edits; never executes project code.",
-      z.object({ refresh: z.boolean().default(false), snapshotId: id.optional(), beginner: z.object({
+    register(server, "project_overview", "Start here. Inspect the host workspace or fixed project's TS/JS or Python architecture and get a snapshotId. Set beginner={} for paged module cards, source-backed reading and core-module clues, and troubleshooting. Put a symptom, error message or stack in beginner.symptom for ranked investigation candidates, source locations and concrete checks. Use snapshotId with beginner.moduleOffset to pin additional pages. Analysis diagnostics and runtime leads are separate. Verify project.rootDir. Set refresh=true after edits; never executes project code.",
+      z.object({ refresh: z.boolean().default(false), snapshotId: id.optional(),
+        analysis: z.object({
+          view: z.enum(["architecture", "coupling", "dataFlow"]), fileId: id.optional(), includeTypes: z.boolean().default(false),
+          origin: z.object({line:z.number().int().min(1).max(1000000),target:id}).strict().optional().describe("Trace a dataFlow sink using its returned fileId, line and exact label."),
+          offset: z.number().int().min(0).max(1000000).default(0), limit: z.number().int().min(1).max(8).default(5),
+        }).strict().optional().describe("Architecture returns directed module dependencies, coupling returns fan-in/out and cycle group membership, dataFlow returns cross-module value transfers or a specified file's expression trees."),
+        beginner: z.object({
         moduleOffset: z.number().int().min(0).max(100_000).default(0), moduleLimit: z.number().int().min(1).max(8).default(6),
         symptom: z.string().trim().min(1).max(6_000).optional(),
-      }).strict().optional() }).strict(), async ({ refresh, snapshotId, beginner }, signal) => {
+      }).strict().optional() }).strict(), async ({ refresh, snapshotId, beginner, analysis }, signal) => {
+        if (analysis && beginner || analysis?.offset && !snapshotId || analysis?.fileId && analysis.view !== "dataFlow") throw new ToolError("INVALID_SELECTOR", "请选择单一视图，分页需固定快照，文件选择仅用于数据流。");
+        if (analysis?.origin && (!snapshotId || !analysis.fileId || analysis.view!=="dataFlow")) throw new ToolError("INVALID_SELECTOR","追踪值来源需要固定快照、文件及数据流语句。");
         if (refresh && snapshotId) throw new ToolError("INVALID_SELECTOR", "刷新会生成当前快照；分页时请只传已有 snapshotId。");
         if (beginner?.moduleOffset && !snapshotId) throw new ToolError("INVALID_SELECTOR", "继续浏览模块前请固定已有 snapshotId。");
         if (refresh || !snapshotId && !manager.latest) await waitJob("analysis", signal);
         const model = explorer(snapshotId ?? manager.latest!.id), snapshot = model.snapshot, overview = model.overview();
         const analyzer = snapshot.analyzer, languages = [...new Set(snapshot.files.map(file => file.language))].sort();
+        if (analysis) {
+          const { view, includeTypes, offset, limit, fileId } = analysis;
+          const page = (items: unknown[], total: number, details: Record<string,unknown> = {}) => ({
+            ...metadata(snapshot), view, items, total, offset, nextOffset: offset + items.length < total ? offset + items.length : null,
+            truncated: offset + items.length < total, ...details,
+          });
+          if (view === "dataFlow" && fileId) {
+            const file = snapshot.files.find(f => f.id === fileId) ?? missing("快照文件");
+            if(analysis.origin){
+              if(analysis.origin.line>file.lineCount)throw new ToolError("INVALID_SELECTOR","行号超出文件范围。");
+              const origin=traceValueOrigin(snapshot,file,analysis.origin.line,analysis.origin.target,key=>manager.store.source(snapshot.id,key));
+              return {...metadata(snapshot),fileId,fileHash:file.hash,origin};
+            }
+            const source = manager.store.source(snapshot.id, fileId) ?? missing("保留源码");
+            const flow = fileDataFlow(snapshot, file, source, offset);
+            return page(flow.statements.slice(0,limit), flow.total, { fileId, fileHash: file.hash, note: flow.note ?? null });
+          }
+          if (view === "dataFlow") {
+            const flow = moduleTransfers(model, key => manager.store.source(snapshot.id,key));
+            return page(flow.transfers.slice(offset,offset+limit),flow.transfers.length,{ examined:flow.examined, matched:flow.matched });
+          }
+          const report = projectStructure(model, includeTypes);
+          const rows = view === "coupling" ? report.modules : report.edges;
+          return page(rows.slice(offset,offset+limit),rows.length,{ includeTypes, cycleGroups: report.cycles.length, moduleCount: report.modules.length });
+        }
         if (beginner) {
           const guide = buildBeginnerGuide(model, { moduleLimit: beginner.moduleLimit, moduleOffset: beginner.moduleOffset,
-            ...(beginner.symptom ? { symptom: beginner.symptom } : {}) });
+            ...(beginner.symptom ? { symptom: beginner.symptom, readSource: id => manager.store.source(snapshot.id,id) } : {}) });
           return { ...metadata(snapshot), analyzer, languages, statistics: overview.statistics,
             truncated: guide.modulePage.nextOffset !== null || guide.triage.hiddenAnalysisDiagnostics > 0 || guide.triage.leads.hiddenLocations > 0,
             beginner: guide, next: "Use the returned snapshotId with read_evidence (evidenceId, nodeId, or fileId plus line) before explaining business responsibilities or interpreting troubleshooting leads." };
@@ -157,9 +192,13 @@ export async function createMcpRuntime(options: McpOptions) {
         return { ...metadata(model.snapshot), ...result, results: result.results.map(thinNode) };
       });
     register(server, "symbol_context", "Inspect a file/symbol's static upstream/downstream neighborhood (at most two hops). Rule candidates are excluded. Edges include origin, usage and evidence IDs; unresolved means missing static knowledge, not no dependencies.",
-      z.object({ ...pinned, nodeId: id, depth: z.number().int().min(1).max(2).default(1), maxNodes: z.number().int().min(1).max(40).default(20), includeTypes: z.boolean().default(false) }).strict(),
-      ({ snapshotId, nodeId, depth, maxNodes, includeTypes }) => {
+      z.object({ ...pinned, nodeId: id, toNodeId:id.optional().describe("Find a directed shortest static path to this file or symbol."), includeReferences:z.boolean().default(false), depth: z.number().int().min(1).max(2).default(1), maxNodes: z.number().int().min(1).max(40).default(20), includeTypes: z.boolean().default(false) }).strict(),
+      ({ snapshotId, nodeId, toNodeId, includeReferences, depth, maxNodes, includeTypes }) => {
         const model = explorer(snapshotId), node = model.nodes.get(nodeId) ?? missing("节点");
+        if(toNodeId){
+          const path=connectionPath(model,node.id,toNodeId,includeReferences)??missing("端点");
+          return {...metadata(model.snapshot),path};
+        }
         const graph = model.graph({ focus: nodeId, depth, maxNodes, includeTypes, includeReferences: true, includeCandidates: false });
         const edges = graph.edges.slice(0, 40).map((edge) => ({ ...edge, evidenceIds: edge.evidenceIds.slice(0, 3), hiddenEvidence: Math.max(0, edge.count - 3) }));
         const unlinked = model.snapshot.unresolved.filter((item) => item.from === nodeId);

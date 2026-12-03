@@ -26,7 +26,7 @@ interface PythonGraph {
 }
 
 /** Search absolute PATH entries only, never a launcher or executable from the analyzed project. */
-function interpreter(root: string, originalRoot: string): string | undefined {
+export function interpreter(root: string, originalRoot: string): string | undefined {
   // Worker process.env keys are case-sensitive even on Windows, where PATH is often stored as Path.
   const environment = (name: string) => process.env[name] ?? (process.platform === "win32"
     ? Object.entries(process.env).find(([key]) => key.toUpperCase() === name)?.[1] : undefined);

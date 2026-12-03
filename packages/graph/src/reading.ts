@@ -9,12 +9,22 @@ const ENTRY_NAME = /^(?:main|start|bootstrap|App)$/;
 const CALLABLE = new Set(["function", "method", "class"]);
 export const READING_ALGORITHM_VERSION = "task-reading-3";
 
-/** Explicit structural signals; no model scores, target execution or inferred business priority. */
-export function recommendReading(snapshot: AnalysisSnapshot, model = new ProjectExplorer(snapshot), options: ReadingOptions = {}): ReadingGuide {
+function readingCandidates(snapshot: AnalysisSnapshot) {
   const excludedIds = new Set(snapshot.files.filter(file => EXCLUDED.test(file.path) || isTestSourcePath(file.path)).map(file => file.id));
   const proofByNode = new Map(snapshot.relations.filter(edge => edge.kind === "CONTAINS").map(edge => [edge.to, edge.evidenceId]));
   const eligible = snapshot.symbols.filter(symbol => !excludedIds.has(symbol.fileId) && proofByNode.has(symbol.id)
     && (CALLABLE.has(symbol.kind) || ["interface", "type", "enum"].includes(symbol.kind) || symbol.exported && symbol.kind === "variable"));
+  return { excludedIds, proofByNode, eligible };
+}
+
+export function searchReadingCandidates(model: ProjectExplorer, query: string) {
+  const { eligible } = readingCandidates(model.snapshot);
+  return model.search(query, 12, new Set(eligible.map(symbol => symbol.id)));
+}
+
+/** Explicit structural signals; no model scores, target execution or inferred business priority. */
+export function recommendReading(snapshot: AnalysisSnapshot, model = new ProjectExplorer(snapshot), options: ReadingOptions = {}): ReadingGuide {
+  const { excludedIds, proofByNode, eligible } = readingCandidates(snapshot);
   const requested = options.focusNodeIds;
   if (requested && (requested.length < 1 || requested.length > 3)) throw new RangeError("阅读任务需要 1–3 个当前快照中的符号。");
   const focusIds = [...new Set(requested ?? [])];

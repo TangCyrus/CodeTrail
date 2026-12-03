@@ -4,3 +4,6 @@ test-results/
 playwright-report/
 .taste-skill/
 .impeccable/
+# Tool-managed checkouts duplicate this project's source.
+/.delta/worktrees/
+/.delta/clones/

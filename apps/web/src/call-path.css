@@ -1,0 +1,15 @@
+.call-path-view { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.call-path-steps { display: flex; gap: 3px; flex: none; overflow-x: auto; padding: 4px var(--pad); border-bottom: 1px solid var(--rule); }
+.call-path-steps button { display: flex; flex: none; align-items: center; gap: 4px; min-height: 32px; padding: 0 6px; color: var(--muted); font-size: 13px; }
+.call-path-steps button[aria-current] { color: var(--accent); background: var(--accent-soft); border-radius: var(--radius); }
+.call-path-steps button span { max-width: 26ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.call-path-canvas { flex: 1; min-height: 0; }
+.call-path-choices { flex: none; max-height: min(32dvh, 250px); overflow: auto; padding: 8px var(--pad); border-top: 1px solid var(--border); }
+.call-path-choices h3 { font-size: 14px; font-weight: 600; overflow-wrap: anywhere; }
+.call-path-choices p, .call-path-pages { color: var(--muted); font-size: 12px; margin-top: 4px; }
+.call-path-choices ul { margin: 2px 0; padding: 0; list-style: none; }
+.call-path-choices li button { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 8px; width: 100%; min-height: 30px; padding: 4px 0; text-align: left; overflow-wrap: anywhere; }
+.call-path-choices li span, .call-path-choices small { color: var(--muted); font-size: 12px; }
+.call-path-choices li strong, .call-path-pages button { color: var(--accent); font-size: 13px; }
+.call-path-pages { display: flex; gap: 12px; align-items: center; }
+.call-path-pages button { min-height: 32px; }

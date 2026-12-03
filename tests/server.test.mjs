@@ -69,6 +69,17 @@ test("worker analysis streams stages and serves overview, search, graph and matc
   assert.ok(source.lines.some((line) => line.text.includes(proof.excerpt)));
   assert.equal((await request(`/snapshots/${id}/files/not-indexed`)).status, 404);
   assert.equal((await request(`/snapshots/${id}/graph?depth=99`)).status, 400);
+
+  const modulePath = moduleId => `/snapshots/${id}/modules/${encodeURIComponent(moduleId)}/analysis`;
+  const module = await (await request(modulePath(normalize.moduleId))).json();
+  assert.equal(module.snapshotId, id);
+  assert.equal(module.moduleId, normalize.moduleId);
+  assert.ok(module.sources.some(item => item.symbol === "normalize"));
+  assert.ok(module.incomingModuleCount > 0);
+  const link = module.usedBy[0];
+  const linkProof = await (await request(`/snapshots/${id}/evidence/${encodeURIComponent(link.evidenceId)}`)).json();
+  assert.equal(link.fileId, linkProof.fileId);
+  assert.equal((await request(modulePath(normalize.id))).status, 404);
 });
 
 test("cancelling a running worker preserves the last complete snapshot and allows retry", async (t) => {

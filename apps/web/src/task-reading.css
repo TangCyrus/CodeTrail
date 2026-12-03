@@ -1,0 +1,25 @@
+.task-reading-heading { display: flex; align-items: baseline; gap: 8px; margin: 0 0 8px; }
+.task-reading-heading h2 { font-size: 16px; font-weight: 600; }
+.task-reading-heading > span, .task-reading-results p, .task-reading [role="status"] { font-size: 12px; color: var(--muted); }
+.task-reading-query { display: flex; align-items: center; gap: 8px; max-width: 58ch; min-height: 36px; padding: 0 9px; border: 1px solid var(--control); border-radius: var(--radius); color: var(--muted); }
+.task-reading-query:focus-within { border-color: var(--accent); }
+.task-reading-query input { min-width: 0; flex: 1; min-height: 36px; background: transparent; border: 0; color: var(--text); font: inherit; font-size: 13px; }
+.task-reading-query input:focus-visible { outline-offset: 0; }
+.task-reading-results { margin-top: 6px; max-height: 190px; max-width: 58ch; overflow: auto; }
+.task-reading-results p { padding: 5px 0; }
+.task-reading-roots, .task-reading-results ul { margin: 0; padding: 0; list-style: none; }
+.task-reading-results li button { width: 100%; display: flex; align-items: center; gap: 9px; min-height: 40px; text-align: left; padding: 4px 6px; border-bottom: 1px solid var(--rule); }
+.task-reading-results li button:hover:not(:disabled) { background: var(--raised); }
+.task-reading-results li button > span:not(.symbol-glyph) { flex: 1; min-width: 0; }
+.task-reading-results li button strong, .task-reading-results li button small { display: block; overflow-wrap: anywhere; }
+.task-reading-results li button small, .task-reading-roots small { color: var(--muted); font-size: 12px; }
+.task-reading-roots { display: flex; gap: 4px; flex-wrap: wrap; margin: 8px 0 16px; }
+.task-reading-roots li { min-width: 0; max-width: 100%; }
+.task-reading-roots button { display: flex; align-items: center; gap: 6px; min-height: 32px; padding: 3px 7px; border-radius: var(--radius); background: var(--accent-soft); color: var(--accent); font-size: 13px; text-align: left; overflow-wrap: anywhere; }
+.task-reading > .reading-intro { margin-top: 8px; }
+
+@media (max-width: 640px) {
+  .reading-tabs:has(> button:nth-child(4)) { gap: 12px; overflow-x: auto; }
+  .reading-tabs:has(> button:nth-child(4)) > button { flex: none; }
+  .task-reading-query input, .task-reading-roots button, .task-reading-results li button { min-height: 42px; }
+}

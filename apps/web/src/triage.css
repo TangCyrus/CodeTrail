@@ -1,0 +1,86 @@
+.triage-page {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  container-type: inline-size;
+  padding: 4px var(--pad) 24px;
+}
+.triage-page[hidden] { display: none; }
+.triage-start {
+  display: grid;
+  grid-template-columns: minmax(0, 1.48fr) minmax(0, 1fr);
+  gap: clamp(16px, 2.6cqi, 32px);
+  align-items: start;
+  max-width: 1120px;
+}
+.triage-form, .triage-clues, .triage-query > div { min-width: 0; }
+.triage-form > label { display: block; font-size: 18px; font-weight: 600; letter-spacing: -.3px; }
+.triage-guidance, .triage-results p, .clue-kind { color: var(--muted); font-size: 13px; line-height: 1.65; }
+.triage-guidance { margin: 5px 0 14px; }
+.triage-composer { border: 1px solid var(--control); border-radius: 8px; background: var(--surface); overflow: hidden; }
+.triage-composer:focus-within { border-color: var(--accent); }
+.triage-composer textarea {
+  display: block; width: 100%; min-height: 90px; max-height: min(38dvh, 290px);
+  resize: vertical; border: 0; padding: 12px; background: transparent; color: var(--text);
+  font: inherit; font-size: 14px; line-height: 1.65;
+}
+.triage-composer textarea:focus { outline: 0; }
+.triage-actions, .triage-query, .triage-clues h2, .triage-locations li { display: flex; align-items: center; gap: 8px; }
+.triage-actions { justify-content: space-between; min-height: 44px; padding: 5px 8px 6px 12px; background: var(--raised); border-top: 1px solid var(--rule); }
+.triage-actions span, .triage-diagnostics small { font-size: 12px; color: var(--muted); }
+.triage-actions .is-invalid { color: var(--negative); }
+.triage-submit { display: inline-flex; align-items: center; gap: 7px; min-height: 34px; padding: 0 12px; border-radius: var(--radius); background: var(--accent); color: white; font-weight: 500; }
+.triage-submit:hover:not(:disabled) { background: var(--accent-hover); }
+.triage-submit:disabled { background: var(--active); color: var(--muted); }
+.triage-form .inline-error { margin-top: 8px; }
+.triage-clues { padding: 13px 16px 7px; border-radius: 8px; background: var(--raised); }
+.triage-clues h2, .triage-results h2 { margin: 0; font-size: 16px; font-weight: 600; }
+.triage-clues h2 > svg { color: var(--accent); }
+.clue-kinds { display: flex; gap: 16px; margin-top: 5px; border-bottom: 1px solid var(--border); }
+.clue-kinds button { padding: 4px 0 6px; min-height: 32px; color: var(--muted); font-size: 12px; }
+.clue-kinds button[aria-pressed=true] { color: var(--accent); box-shadow: inset 0 -2px var(--accent); font-weight: 600; }
+.clue-kind { margin: 7px 0 3px; }
+.clue-list, .triage-locations, .triage-diagnostics ul { list-style: none; padding: 0; margin: 0; }
+.clue-list li + li { border-top: 1px solid var(--border); }
+.clue-list button { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 48px; padding: 6px 2px; width: 100%; text-align: left; }
+.clue-list button > span { min-width: 0; }
+.clue-list strong, .clue-list small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.clue-list strong { font-weight: 500; font-size: 13px; }
+.clue-list small { font-size: 12px; color: var(--muted); }
+.clue-list svg, .clue-list button:hover strong { color: var(--accent); }
+.triage-results { max-width: 94ch; }
+.triage-query { padding: 10px 12px; margin-bottom: 18px; background: var(--raised); border-radius: var(--radius); align-items: flex-start; }
+.triage-query > svg { margin-top: 3px; color: var(--accent); }
+.triage-query h2 { color: var(--muted); font-size: 12px; font-weight: 500; }
+.triage-query p { margin: 2px 0 0; color: var(--text); font-size: 14px; white-space: pre-wrap; overflow: auto; max-height: 80px; overflow-wrap: anywhere; }
+.triage-edit { flex: none; min-height: 32px; margin-left: auto; padding: 0 8px; border: 1px solid var(--control); border-radius: var(--radius); color: var(--accent); font-size: 13px; background: var(--surface); }
+.investigation header, .investigation-steps li > div:first-child { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 10px; }
+.investigation header span { color: var(--muted); font-size: 12px; }
+.investigation label { display: flex; align-items: center; gap: 8px; margin: 9px 0 4px; font-size: 13px; }
+.investigation select { min-width: 0; max-width: 80%; padding: 6px; font: inherit; color: var(--text); border: 1px solid var(--control); border-radius: var(--radius); background: var(--surface); }
+.investigation-steps { list-style: none; counter-reset: checkpoint; margin: 12px 0; padding: 0; }
+.investigation-steps > li { counter-increment: checkpoint; position: relative; padding: 0 0 14px 36px; }
+.investigation-steps > li::before { content: counter(checkpoint); position: absolute; top: 0; left: 0; display: grid; place-items: center; width: 24px; height: 24px; color: var(--accent); background: var(--accent-soft); border-radius: 50%; font-size: 12px; font-weight: 600; }
+.investigation-steps > li:not(:last-child)::after { content: ""; position: absolute; left: 12px; top: 27px; bottom: 3px; width: 1px; background: var(--border); }
+.investigation-steps h3, .triage-results h3 { font-size: 14px; margin: 0; }
+.investigation-steps strong { color: var(--accent); overflow-wrap: anywhere; }
+.investigation-steps p { margin: 3px 0; }
+.investigation-steps .investigation-check { color: var(--text); }
+.triage-source { display: inline-flex; align-items: center; gap: 5px; max-width: 100%; min-height: 30px; text-align: left; overflow-wrap: anywhere; color: var(--accent); font-size: 13px; }
+.triage-source:hover, .triage-edit:hover { text-decoration: underline; text-underline-offset: 3px; }
+.triage-empty { padding: 10px 0 14px; }
+.triage-locations li { justify-content: space-between; }
+.triage-locations li, .triage-diagnostics li { padding: 6px 0; border-bottom: 1px solid var(--rule); }
+.triage-locations li > div { min-width: 0; }
+.triage-locations strong, .triage-diagnostics strong { font-size: 13px; overflow-wrap: anywhere; }
+.triage-steps { padding-left: 18px; font-size: 13px; }
+.triage-diagnostics { margin-top: 12px; border-top: 1px solid var(--border); overflow-wrap: anywhere; }
+.triage-diagnostics summary { cursor: pointer; padding: 8px 0; color: var(--muted); font-size: 13px; }
+@container (max-width: 660px) {
+  .triage-start { grid-template-columns: minmax(0,1fr); gap: 16px; }
+  .triage-clues { padding-inline: 12px; }
+  .triage-composer textarea { min-height: 82px; }
+  .triage-source, .triage-submit, .triage-edit { min-height: 40px; }
+  .triage-actions kbd { display: inline; }
+}
+@media (pointer: coarse) { .triage-actions kbd { display: none; } .triage-actions span:has(kbd) { visibility: hidden; } }

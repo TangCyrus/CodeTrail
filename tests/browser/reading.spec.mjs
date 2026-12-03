@@ -97,7 +97,7 @@ test("AI sends only after reviewing scope, reuses cache and rejects fabricated c
   const body = mock.requests.at(-1).body;
   expect(JSON.stringify(body)).not.toContain("browser-fixture-secret");
   await page.getByRole("button", { name: "发送以上片段并用 AI 解释" }).click();
-  await expect(page.locator(".ai-answer-heading").first()).toContainText("来自本机缓存");
+  await expect(page.getByRole("region", { name: "AI 解释结果" }).locator(".ai-answer-heading")).toContainText("来自本机缓存");
   expect(mock.requests.length).toBe(before + 1);
   await page.getByRole("button", { name: "有误", exact: true }).click();
   await expect(page.locator(".explanation-feedback-message")).toContainText("不再复用");
@@ -123,7 +123,7 @@ test("cancel button aborts AI generation, leaves local facts and allows retry", 
   await expect(page.locator(".ai-answer")).toHaveCount(0);
   mock.state.delayMs = 0;
   await page.getByRole("button", { name: "发送以上片段并用 AI 解释" }).click();
-  await expect(page.locator(".ai-answer-heading").first()).toContainText("本次生成");
+  await expect(page.getByRole("region", { name: "AI 解释结果" }).locator(".ai-answer-heading")).toContainText("本次生成");
   await page.locator(".ai-answer").scrollIntoViewIfNeeded();
   await page.screenshot({ path: path.join(artifacts, "ai-explanation-1440.png") });
   await page.getByRole("region", { name: "AI 解释结果" }).getByRole("button", { name: /打开解释引用/ }).first().click();

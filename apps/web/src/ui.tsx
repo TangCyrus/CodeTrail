@@ -1,7 +1,7 @@
 import type { CSSProperties, ReactNode } from "react";
 import type { ExplorerNode, RelationKind } from "@codetrail/shared";
 
-type IconName = "search" | "folder" | "file" | "graph" | "list" | "arrow" | "back" | "chevron" | "refresh" | "close" | "code" | "link" | "menu" | "info" | "copy" | "check" | "stop" | "bookmark" | "book";
+type IconName = "search" | "folder" | "file" | "graph" | "list" | "arrow" | "back" | "chevron" | "refresh" | "close" | "code" | "link" | "menu" | "info" | "copy" | "check" | "stop" | "bookmark" | "book" | "panel" | "plus" | "minus" | "fit";
 const paths: Record<IconName, ReactNode> = {
   bookmark: <path d="M6 3h12v18l-6-4-6 4Z"/>,
   book: <><path d="M12 5C9 3 6 3 3 4v15c3-1 6-1 9 1m0-15c3-2 6-2 9-1v15c-3-1-6-1-9 1Zm0 0v15"/></>,
@@ -18,6 +18,10 @@ const paths: Record<IconName, ReactNode> = {
   code: <><path d="m8 5-6 7 6 7m8-14 6 7-6 7m-3-16-2 18"/></>,
   link: <><path d="m9 15 6-6M8 16l-1 1a4 4 0 0 1-6-6l5-5a4 4 0 0 1 6 0M16 8l1-1a4 4 0 0 1 6 6l-5 5a4 4 0 0 1-6 0" transform="translate(0 -1) scale(.95)"/></>,
   menu: <path d="M4 6h16M4 12h16M4 18h16"/>,
+  panel: <><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M15 5v14"/></>,
+  plus: <path d="M12 5v14M5 12h14"/>,
+  minus: <path d="M5 12h14"/>,
+  fit: <path d="M9 4H4v5m11-5h5v5M4 15v5h5m11-5v5h-5"/>,
   info: <><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7h.01"/></>,
   copy: <><rect x="8" y="8" width="12" height="13" rx="1"/><path d="M16 8V3H3v13h5"/></>,
   check: <path d="m4 12 5 5L20 6"/>,

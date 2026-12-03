@@ -526,3 +526,5 @@ export function isSnapshotStale(snapshot: AnalysisSnapshot): boolean {
     return false;
   } catch { return true; }
 }
+export { fileDataFlow } from "./data-flow.js";
+export { traceValueOrigin } from "./value-origin-trace.js";

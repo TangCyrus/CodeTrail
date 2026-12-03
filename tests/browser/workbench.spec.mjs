@@ -56,7 +56,9 @@ test("architecture overview uses live counts, graph nodes, local fonts and prese
   const moduleNode = page.locator(".react-flow__node").filter({ has: page.getByText("domain", { exact: true }) });
   await moduleNode.focus();
   await moduleNode.press("Enter");
+  await expect(page.getByRole("heading", { level: 1, name: "domain", exact: true })).toBeFocused();
   await expect(page.getByRole("heading", { level: 2, name: "domain", exact: true })).toBeVisible();
+  await expect(page.locator(".graph-card").filter({ has: page.getByText("math.ts", { exact: true }) })).toBeVisible();
 });
 
 test("search navigates to the canonical symbol, highlights source and opens relation evidence", async ({ page }) => {
@@ -75,21 +77,23 @@ test("search navigates to the canonical symbol, highlights source and opens rela
   await page.screenshot({ path: path.join(artifacts, "source-evidence-1440.png"), fullPage: true });
 });
 
-test("a narrow graph keeps its context until the selected node's action opens source", async ({ page }) => {
+test("one click opens a module in a narrow graph and files keep an explicit source action", async ({ page }) => {
   await page.setViewportSize({ width: 760, height: 900 });
   await expect(page.locator(".compact-project-name")).toContainText("project");
   await expect(page.locator(".graph-start-node")).toBeVisible();
   const graph = page.getByTestId("graph-canvas");
-  const controls = await graph.locator(".react-flow__controls").boundingBox();
-  const zoom = await graph.locator(".graph-zoom").boundingBox();
-  expect(controls.y + controls.height).toBeLessThan(zoom.y);
+  const controls = await graph.getByRole("group", { name: "图谱视图控制" }).boundingBox();
+  const viewport = await graph.locator(".flow-viewport").boundingBox();
+  expect(controls.y).toBeGreaterThanOrEqual(viewport.y + viewport.height);
+  const zoom = graph.locator(".graph-zoom");
+  const initialZoom = await zoom.textContent();
+  await graph.getByRole("button", { name: "放大图谱" }).click();
+  await expect(zoom).not.toHaveText(initialZoom);
+  await graph.getByRole("button", { name: "适应画布" }).click();
   const node = graph.locator(".react-flow__node").filter({ has: page.getByText("domain", { exact: true }) });
-  await node.focus();
-  await node.press("Enter");
-  await expect(page.locator(".graph-selection")).toContainText("domain");
-  await expect(page.locator(".inspector")).toBeHidden();
-  await page.getByRole("button", { name: "进入模块", exact: true }).click();
+  await node.click();
   await expect(page.getByRole("heading", { name: "domain", level: 1 })).toBeVisible();
+  await expect(page.locator(".inspector")).toBeHidden();
   await graph.locator(".graph-card").filter({ has: page.getByText("math.ts", { exact: true }) }).click();
   await expect(page.locator(".inspector")).toBeHidden();
   await page.getByRole("button", { name: "查看源码", exact: true }).click();
@@ -167,6 +171,12 @@ test("tablet and phone fold navigation and keep source in a single-pane reading 
   await expect(page.getByRole("tab", { name: "列表", exact: true })).toHaveAttribute("aria-selected", "true");
   await page.screenshot({ path: path.join(artifacts, "overview-390.png"), fullPage: true });
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  await page.getByRole("button", { name: /^domain.*个文件/ }).click();
+  await expect(page.getByRole("heading", { name: "domain", level: 1, exact: true })).toBeVisible();
+  await expect(page.locator(".graph-list-row")).toContainText("math.ts");
+  await expect(page.locator(".inspector")).toBeHidden();
+  await page.getByRole("button", { name: "返回上一处图谱" }).click();
+  await expect(page.getByRole("heading", { name: "项目架构", level: 1 })).toBeVisible();
   await page.getByRole("button", { name: "打开项目导航" }).click();
   await expect(page.getByRole("complementary", { name: "项目导航" })).toBeVisible();
   await page.getByRole("navigation", { name: "模块与文件" }).getByRole("button", { name: "entry.ts", exact: true }).click();

@@ -1,12 +1,15 @@
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { isTestSourcePath, type AnalysisDiagnostic, type ExplorerNode, type RelationRecord } from "@codetrail/shared";
+import { isTestSourcePath, type AnalysisDiagnostic, type ExplorerNode, type ModuleAnalysis, type RelationRecord } from "@codetrail/shared";
 import type { ProjectExplorer } from "./explorer.js";
 import { recommendReading } from "./reading.js";
+import { investigate } from "./investigation.js";
+import { describeModule } from "./module-responsibility.js";
 
-interface GuideOptions { moduleOffset: number; moduleLimit: number; symptom?: string }
+interface GuideOptions { moduleOffset: number; moduleLimit: number; symptom?: string; readSource?: (fileId:string)=>string|null }
 interface Location { fileId: string; path: string; line?: number; nodeId?: string; evidenceId?: string }
 interface Link { moduleId: string; path: string; kind: RelationRecord["kind"]; sites: number; evidenceId: string }
+type ModuleSource = ModuleAnalysis["sources"][number] & { nodeId?: string };
 type ModuleKind = "source" | "tests" | "examples";
 const examplePath = /(?:^|\/)(?:examples?|demos?|samples?|playgrounds?)(?:\/|$)/i;
 const callable = new Set(["function", "method", "class"]);
@@ -75,11 +78,12 @@ function namedLocations(explorer: ProjectExplorer, symptom: string, declarations
   return { locations: matches.slice(0, 5), hiddenLocations: Math.max(0, matches.length - 5) };
 }
 
-/** Snapshot-only navigation and triage. The report separates observed evidence, user locations, and reading candidates. */
-export function buildBeginnerGuide(explorer: ProjectExplorer, options: GuideOptions) {
+function declarationEvidence(explorer: ProjectExplorer) {
+  return new Map(explorer.snapshot.relations.filter(edge => edge.kind === "CONTAINS").map(edge => [edge.to, edge.evidenceId]));
+}
+
+function moduleCards(explorer: ProjectExplorer, reading: ReturnType<typeof recommendReading>, declarations: Map<string, string>, moduleId?: string) {
   const { snapshot } = explorer;
-  const reading = recommendReading(snapshot, explorer);
-  const declarations = new Map(snapshot.relations.filter(edge => edge.kind === "CONTAINS").map(edge => [edge.to, edge.evidenceId]));
   const kind = new Map<string, ModuleKind>();
   const filesByModule = new Map<string, ExplorerNode[]>();
   const exported = new Map<string, ExplorerNode[]>();
@@ -120,19 +124,23 @@ export function buildBeginnerGuide(explorer: ProjectExplorer, options: GuideOpti
     if (edge.origin !== "static" || edge.usage === "type" || !importantRelations.has(edge.kind)) continue;
     const from = explorer.nodes.get(edge.from), to = explorer.nodes.get(edge.to);
     if (!from || !to || from.moduleId === to.moduleId) continue;
-    link(outgoing, from.moduleId, to.moduleId, edge);
-    link(incoming, to.moduleId, from.moduleId, edge);
+    if (moduleId === undefined || from.moduleId === moduleId) link(outgoing, from.moduleId, to.moduleId, edge);
+    if (moduleId === undefined || to.moduleId === moduleId) link(incoming, to.moduleId, from.moduleId, edge);
   }
 
-  const cards = explorer.modules.map(module => {
+  return explorer.modules.filter(module => moduleId === undefined || module.id === moduleId).map(module => {
     const classify = kind.get(module.id)!;
     const inLinks = [...(incoming.get(module.id)?.values() ?? [])], outLinks = [...(outgoing.get(module.id)?.values() ?? [])];
     const moduleEntries = entries.get(module.id) ?? [];
     const publicNodes = exported.get(module.id) ?? [];
     const candidates = [...new Map([...moduleEntries.map(step => step.node), ...publicNodes].map(node => [node.id, node])).values()];
     const firstFiles = filesByModule.get(module.id)!;
-    const readingSources = candidates.slice(0, evidenceLimit).map(node => ({ fileId: node.fileId!, nodeId: node.id, path: node.path,
-      symbol: clip(node.name), line: node.range?.start.line, evidenceId: declarations.get(node.id) }));
+    const readingSources: ModuleSource[] = candidates.slice(0, evidenceLimit).map(node => {
+      const line = node.range?.start.line, evidenceId = declarations.get(node.id);
+      return { fileId: node.fileId!, nodeId: node.id, path: node.path, symbol: clip(node.name),
+        ...(line === undefined ? {} : { line }), ...(evidenceId ? { evidenceId } : {}) };
+    });
+    const sources: ModuleSource[] = readingSources.length ? readingSources : firstFiles.slice(0, 2).map(file => ({ fileId: file.id, path: file.path }));
     const productionLinks = (links: Link[]) => links.filter(link => kind.get(link.moduleId) === "source");
     const bySites = (a: Link, b: Link) => b.sites - a.sites || lexical(a.path, b.path);
     const coreIn = productionLinks(inLinks).sort(bySites), coreOut = productionLinks(outLinks).sort(bySites);
@@ -143,17 +151,82 @@ export function buildBeginnerGuide(explorer: ProjectExplorer, options: GuideOpti
     ];
     return { moduleId: module.id, path: module.path, kind: classify, fileCount: firstFiles.length, exportedCallables: publicNodes.length,
       scope: "directory-group" as const, roleClues: reasons,
-      sources: readingSources.length ? readingSources : firstFiles.slice(0, 2).map(file => ({ fileId: file.id, path: file.path })),
+      sources,
       usedBy: inLinks.sort(bySites).slice(0, 3), dependsOn: outLinks.sort(bySites).slice(0, 3),
       incomingModuleCount: inLinks.length, outgoingModuleCount: outLinks.length,
       importance: (moduleEntries.length ? 8 : 0) + coreIn.length * 3 + coreOut.length * 2 };
   });
+}
+
+export function buildModuleAnalysis(explorer: ProjectExplorer, moduleId: string, readSource?: (fileId: string) => string | null): ModuleAnalysis | null {
+  if (explorer.nodes.get(moduleId)?.kind !== "module") return null;
+  const { snapshot } = explorer;
+  const reading = recommendReading(snapshot, explorer);
+  const declarations = declarationEvidence(explorer);
+  const [card] = moduleCards(explorer, reading, declarations, moduleId);
+  if (!card) return null;
+
+  const evidenceFiles = new Map(snapshot.evidence.map(proof => [proof.id, proof.fileId]));
+  const sources = card.sources.map(({ nodeId: _nodeId, ...source }) => source);
+  const links = (items: Link[]) => items.flatMap(link => {
+    const fileId = evidenceFiles.get(link.evidenceId);
+    return fileId ? [{ moduleId: link.moduleId, path: link.path, sites: link.sites, fileId, evidenceId: link.evidenceId }] : [];
+  });
+
+  const readingNodes = new Set(card.sources.flatMap(source => source.nodeId ? [source.nodeId] : []));
+  const entryCandidate = card.roleClues.some(clue => clue.kind === "entry-candidate");
+  let internalRelation: ModuleAnalysis["internalRelation"] = null;
+  let callerId: string | undefined;
+  let bestRank = -1;
+  for (const edge of snapshot.relations) {
+    if (edge.origin !== "static" || edge.usage === "type" || (edge.kind !== "CALLS" && edge.kind !== "RENDERS")) continue;
+    const from = explorer.nodes.get(edge.from), to = explorer.nodes.get(edge.to);
+    if (from?.moduleId !== moduleId || to?.moduleId !== moduleId) continue;
+    const fileId = evidenceFiles.get(edge.evidenceId);
+    if (!fileId) continue;
+    // A call across files shows how the module divides work. Prefer a recommended caller when possible.
+    const rank = Number(from.fileId !== to.fileId) * 2 + Number(readingNodes.has(from.id));
+    if (rank <= bestRank) continue;
+    bestRank = rank;
+    callerId = from.id;
+    internalRelation = { from: from.name, to: to.name, kind: edge.kind, fileId, evidenceId: edge.evidenceId };
+    if (rank === 3) break;
+  }
+  const callerIndex = card.sources.findIndex(source => source.nodeId === callerId);
+  if (!entryCandidate && callerIndex > 0) sources.unshift(sources.splice(callerIndex, 1)[0]!);
+  const analysis: ModuleAnalysis = {
+    snapshotId: snapshot.id, moduleId, kind: card.kind, exportedCallables: card.exportedCallables,
+    entryCandidate,
+    sources, internalRelation, usedBy: links(card.usedBy), dependsOn: links(card.dependsOn),
+    incomingModuleCount: card.incomingModuleCount, outgoingModuleCount: card.outgoingModuleCount,
+  };
+  const primaryId = (!entryCandidate && callerIndex >= 0 ? callerId : undefined) ?? card.sources[0]?.nodeId ?? callerId;
+  analysis.responsibility = describeModule(explorer, analysis, primaryId, declarations, readSource);
+  return analysis;
+}
+
+/** Snapshot-only navigation and triage. The report separates observed evidence, user locations, and reading candidates. */
+export function buildBeginnerGuide(explorer: ProjectExplorer, options: GuideOptions) {
+  const { snapshot } = explorer;
+  const reading = recommendReading(snapshot, explorer);
+  const declarations = declarationEvidence(explorer);
+  const cards = moduleCards(explorer, reading, declarations);
   const core = cards.filter(card => card.kind === "source" && card.importance > 0)
     .sort((a, b) => b.importance - a.importance || lexical(a.path, b.path)).slice(0, 3)
     .map(card => ({ moduleId: card.moduleId, path: card.path, reasons: card.roleClues, firstSource: card.sources[0] }));
   const { moduleOffset, moduleLimit } = options;
   const modules = cards.slice(moduleOffset, moduleOffset + moduleLimit).map(({ importance: _score, ...card }) => card);
 
+  return { modules, modulePage: { total: cards.length, offset: moduleOffset,
+    nextOffset: moduleOffset + moduleLimit < cards.length ? moduleOffset + moduleLimit : null },
+    coreModules: core, readingOrder: reading.readingOrder.slice(0, 5).map(step => ({ name: clip(step.node.name), path: step.node.path,
+      nodeId: step.node.id, kind: step.kind, reason: step.reason, evidenceIds: step.evidenceIds.slice(0, 2) })),
+    triage: buildProblemTriage(explorer, options.symptom?.trim() ?? "", options.readSource, declarations),
+    interpretation: ["模块来自目录分组。请打开代表源码，再说明业务职责。", "优先模块由入口候选和生产代码的静态关联决定。", "分析诊断、用户提供的报错位置和名称匹配是不同类型的线索。运行时根因仍需核实。"] };
+}
+
+export function buildProblemTriage(explorer: ProjectExplorer, symptom: string, readSource?: (fileId:string)=>string|null, declarations = declarationEvidence(explorer)) {
+  const { snapshot } = explorer;
   const indexedFiles = new Map(snapshot.files.map(file => [file.path, file]));
   function diagnosis(item: AnalysisDiagnostic) {
     const file = item.path ? indexedFiles.get(item.path) : undefined;
@@ -162,7 +235,6 @@ export function buildBeginnerGuide(explorer: ProjectExplorer, options: GuideOpti
   }
   const warnings = snapshot.diagnostics.filter(item => item.severity !== "info");
   const diagnostics = [...warnings.filter(item => item.severity === "error"), ...warnings.filter(item => item.severity === "warning")];
-  const symptom = options.symptom?.trim() ?? "";
   const frames = stackLocations(explorer, symptom);
   const names = frames.locations.length ? null : namedLocations(explorer, symptom, declarations);
   const leads = names ? { kind: names.locations.length ? "name-match" as const : "none" as const, ...names }
@@ -173,12 +245,8 @@ export function buildBeginnerGuide(explorer: ProjectExplorer, options: GuideOpti
     : leads.kind === "name-match" ? ["打开同名候选的源码，确认哪个符号属于用户触发的流程。", "获取完整堆栈或最小复现，再检查对应调用方。"]
     : ["抓取完整报错与复现步骤。若有源码位置，提供项目内文件路径、行号或准确符号名。"];
 
-  return { modules, modulePage: { total: cards.length, offset: moduleOffset,
-    nextOffset: moduleOffset + moduleLimit < cards.length ? moduleOffset + moduleLimit : null },
-    coreModules: core, readingOrder: reading.readingOrder.slice(0, 5).map(step => ({ name: clip(step.node.name), path: step.node.path,
-      nodeId: step.node.id, kind: step.kind, reason: step.reason, evidenceIds: step.evidenceIds.slice(0, 2) })),
-    triage: { diagnosis: "unconfirmed" as const, symptomSupplied: !!symptom, leads,
+  return { diagnosis: "unconfirmed" as const, symptomSupplied: !!symptom, leads,
       stack: { supplied: frames.suppliedFrames, ignored: frames.ignoredFrames }, analysisDiagnostics: diagnostics.slice(0, 6).map(diagnosis),
-      hiddenAnalysisDiagnostics: Math.max(0, diagnostics.length - 6), nextSteps },
-    interpretation: ["模块来自目录分组。请打开代表源码，再说明业务职责。", "优先模块由入口候选和生产代码的静态关联决定。", "分析诊断、用户提供的报错位置和名称匹配是不同类型的线索。运行时根因仍需核实。"] };
+      hiddenAnalysisDiagnostics: Math.max(0, diagnostics.length - 6), nextSteps,
+    ...(symptom ? {investigation:investigate(explorer,symptom,frames.locations,names?.locations??[],declarations,readSource)} : {}) };
 }

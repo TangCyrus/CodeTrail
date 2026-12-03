@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import type { AIStatus, CodeExplanation, ContextEvidence, EvidenceDetail, ExplanationAction, ExplanationPreview, ExplorerNode, ReadingAudience } from "@codetrail/shared";
 import { api, ignoredAbort, messageOf, snapshotPath } from "./api.js";
 import { Icon, InlineError, LoadingRows } from "./ui.js";
@@ -10,6 +10,7 @@ const fallback: Record<string, string> = {
 };
 
 export function ExplanationPanel({ snapshotId, node, stale, onEvidence }: { snapshotId: string; node: ExplorerNode; stale: boolean; onEvidence: (proof: EvidenceDetail) => void }) {
+  const questionId = useId();
   const [action, setAction] = useState<ExplanationAction>("explain");
   const [audience, setAudience] = useState<ReadingAudience>("guided");
   const [preview, setPreview] = useState<ExplanationPreview | null>(null);
@@ -72,11 +73,12 @@ export function ExplanationPanel({ snapshotId, node, stale, onEvidence }: { snap
     return <button key={id} title={proof ? `${proof.filePath}:${proof.shownRange.start.line}` : "源码证据"} onClick={() => void evidence(id)} aria-label={`打开解释引用 ${index + 1} 的源码`}>{proof ? `${proof.filePath.split("/").at(-1)}:${proof.shownRange.start.line}` : `源码 ${index + 1}`}<Icon name="arrow" size={11}/></button>;
   })}</div>;
   return <div className="explanation-panel inspector-body">
-    <div className="explanation-controls"><label htmlFor="explanation-question">我想了解</label><select id="explanation-question" value={action} onChange={(event) => setAction(event.target.value as ExplanationAction)}><option value="explain">解释这段代码</option><option value="importance">为什么值得关注</option><option value="neighbors">上下游是什么</option></select><div className="reading-density" aria-label="解释详细程度"><button aria-pressed={audience === "guided"} onClick={() => setAudience("guided")}>引导阅读</button><button aria-pressed={audience === "compact"} onClick={() => setAudience("compact")}>紧凑阅读</button></div></div>
+    <div className="explanation-controls"><label htmlFor={questionId}>我想了解</label><select id={questionId} value={action} onChange={(event) => setAction(event.target.value as ExplanationAction)}><option value="explain">解释这段代码</option><option value="importance">为什么值得关注</option><option value="neighbors">上下游是什么</option></select><div className="reading-density" aria-label="解释详细程度"><button aria-pressed={audience === "guided"} onClick={() => setAudience("guided")}>引导阅读</button><button aria-pressed={audience === "compact"} onClick={() => setAudience("compact")}>紧凑阅读</button></div></div>
     {error && <InlineError message={error} retry={() => setRetry((value) => value + 1)}/>}
     {!preview && !error && <LoadingRows label="整理这个节点的源码证据…"/>}
     {preview && <>
       {(stale || preview.stale) && <p className="explanation-stale">项目已变化，以下解释与证据针对当前显示的旧快照。</p>}
+      <section className="local-facts"><div className="ai-answer-heading"><h3>本地可核实信息</h3><span>始终可用</span></div>{preview.facts.length ? preview.facts.map((fact, index) => <div className="local-fact" key={index}><span className="reason-origin">{fact.origin === "rule" ? "规则候选" : "静态解析"}</span><p>{fact.text}</p>{citations(fact.evidenceIds, preview.evidence)}</div>) : <p className="quiet-empty">当前节点尚无可引用的声明或关系，先从文件中的具体符号开始。</p>}</section>
       <section className="ai-request-section"><div className="ai-provider-line"><strong>按需 AI 解释</strong><span>{settingsBusy ? "更新设置…" : status?.configured ? status.enabled ? "已启用" : "已配置 · 未启用" : "尚未配置"}</span></div>
         {status?.configured ? <><p className="ai-model-label">{status.model} · {status.destination}</p><label className="ai-enabled"><input type="checkbox" checked={status.enabled} disabled={settingsBusy} onChange={(event) => void enable(event.target.checked)}/>启用本项目的按需 AI</label></> : <details className="ai-configuration"><summary>配置 OpenAI 后可启用</summary><p>在启动本地服务的终端中设置 <code>OPENAI_API_KEY</code> 和 <code>CODETRAIL_OPENAI_MODEL</code>，再重新启动工作台。模型需支持 Responses API 的结构化输出。</p><p>密钥只由本地服务读取，浏览器不收集或显示密钥。</p></details>}
         <div className="context-review"><h3>发送范围</h3><p>{preview.fileScope.length} 个文件的 {preview.evidence.length} 段证据 · {preview.characters.toLocaleString()} 个字符</p><ul>{preview.fileScope.map((file) => <li key={file.path}><Icon name="file" size={13}/><span title={file.path}>{file.path}</span><small>{file.snippets} 段</small></li>)}</ul><details><summary>查看将发送的源码片段<Icon name="chevron" size={12}/></summary>{preview.evidence.map((proof) => <div className="context-snippet" key={proof.id}><strong>{proof.filePath}:{proof.shownRange.start.line}–{proof.shownRange.end.line}</strong><pre>{proof.excerpt}</pre>{proof.truncated && <p>片段已截断，省略部分不会发送。</p>}</div>)}</details>{preview.truncated && <p className="context-limit">上下文已按预算缩减，AI 无法读取未展示的代码。</p>}</div>
@@ -86,7 +88,6 @@ export function ExplanationPanel({ snapshotId, node, stale, onEvidence }: { snap
       {result?.fallbackReason && <p className="explanation-fallback" role="status">{fallback[result.fallbackReason]}</p>}
       {result?.interpretation && <section className="ai-answer" aria-label="AI 解释结果"><div className="ai-answer-heading"><h3>AI 说明</h3><span>{result.cacheHit ? "来自本机缓存" : "本次生成"}</span></div><p className="ai-answer-note">引用位置已校验，解释含义请结合源码核实。</p>{[result.interpretation.summary, ...result.interpretation.details].map((statement, index) => <div className="ai-statement" key={index}>{statement.kind === "hypothesis" && <span className="reason-origin">推断</span>}<p>{statement.text}</p>{citations(statement.evidenceIds, result.evidence)}</div>)}{result.interpretation.uncertainties.length > 0 && <div className="ai-uncertainties"><h4>仍需确认</h4><ul>{result.interpretation.uncertainties.map((text, index) => <li key={index}>{text}</li>)}</ul></div>}<div className="explanation-feedback"><span>这份解释是否有帮助？</span><button onClick={() => void rate("helpful")} disabled={!!feedback}>有帮助</button><button onClick={() => void rate("incorrect")} disabled={!!feedback}>有误</button></div></section>}
       {feedback && <p className="explanation-feedback-message" role="status">{feedback}</p>}
-      <section className="local-facts"><div className="ai-answer-heading"><h3>本地可核实信息</h3><span>始终可用</span></div>{preview.facts.length ? preview.facts.map((fact, index) => <div className="local-fact" key={index}><span className="reason-origin">{fact.origin === "rule" ? "规则候选" : "静态解析"}</span><p>{fact.text}</p>{citations(fact.evidenceIds, preview.evidence)}</div>) : <p className="quiet-empty">当前节点尚无可引用的声明或关系，先从文件中的具体符号开始。</p>}</section>
       <button className="clear-explanation-cache" onClick={() => void clearCache()}>清除本项目的 AI 解释缓存</button>
     </>}
   </div>;

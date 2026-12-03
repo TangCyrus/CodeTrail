@@ -42,12 +42,13 @@ export class ProjectExplorer {
     };
   }
 
-  search(query: string, limit = 40): SearchResults {
+  search(query: string, limit = 40, eligibleIds?: ReadonlySet<string>): SearchResults {
     if (!Number.isSafeInteger(limit) || limit < 1 || limit > 100) throw new Error("Search limit must be between 1 and 100");
     const normalized = query.trim().toLocaleLowerCase();
     if (!normalized) return { query, total: 0, results: [], truncated: false };
     const tokens = normalized.split(/\s+/);
-    const matches = [...this.nodes.values()].filter((node) => tokens.every((token) => `${node.name} ${node.path}`.toLocaleLowerCase().includes(token)));
+    const matches = [...this.nodes.values()].filter((node) => (!eligibleIds || eligibleIds.has(node.id))
+      && tokens.every((token) => `${node.name} ${node.path}`.toLocaleLowerCase().includes(token)));
     const rank = (node: ExplorerNode): number => (node.name.toLocaleLowerCase() === normalized ? 100 : node.name.toLocaleLowerCase().startsWith(normalized) ? 60 : 0)
       + (["function", "method", "class", "file"].includes(node.kind) ? 10 : 0);
     matches.sort((a, b) => rank(b) - rank(a) || a.path.localeCompare(b.path, "en") || a.name.localeCompare(b.name, "en"));

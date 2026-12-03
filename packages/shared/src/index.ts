@@ -130,6 +130,12 @@ export interface AnalysisSnapshot {
 }
 
 export type * from "./explorer.js";
+export type * from "./structure.js";
+export type * from "./tracing.js";
+export type * from "./call-path.js";
+export type * from "./project-guide.js";
+export { TRIAGE_SYMPTOM_LIMIT } from "./triage.js";
+export type * from "./triage.js";
 export type * from "./reading.js";
 export type * from "./comparison.js";
 
